@@ -62,7 +62,7 @@ async function check(name, mode) {
     if (!built.ok) return built.output + built.errors;
     const env = { ...process.env, NODE_MOJO_SET: "x=y é", NODE_MOJO_EMPTY: "" };
     const [command, ...inputs] = limits("45");
-    const { ok, output, errors } = await run(command, [...inputs, binary, "one two", "é"], { cwd: work, env, timeout: 60000 });
+    const { ok, output, errors } = await run(command, [...inputs, binary, "one two", "é"], { cwd: work, env, timeout: mac ? 0 : 60000 });
     if (!ok) return output + errors.slice(0, 4000);
     if (name === "process" && errors !== "0123456789".repeat(20000)) return "Incomplete stderr write";
     if (mode !== optimized && errors) return errors.slice(0, 4000);

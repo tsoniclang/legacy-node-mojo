@@ -13,8 +13,10 @@ if (!filters.length) tasks.unshift(["contract/structure", root]);
 if (!filters.length) tasks.push(["support/run", "--platform"], ["network/pressure"], ["support/lifetimes"]);
 for (const [script, ...args] of tasks) {
     const owner = script === "network/pressure" || script === "support/lifetimes" ? root : source;
+    // Each Darwin client has a deadline that excludes time queued for a slot.
+    const guarded = process.platform === "darwin" && !script.startsWith("contract/");
     const result = spawnSync(process.execPath, [join(owner, "test", script + ".mjs"), ...args],
-        { env, timeout: 3600000, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" });
+        { env, timeout: guarded ? 0 : 3600000, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" });
     if (result.error) throw result.error;
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
