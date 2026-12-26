@@ -132,7 +132,7 @@ struct Query(ImplicitlyCopyable, Identifiable):
 
     def record(self, index: UInt32) raises -> Int:
         ref channel = self.channel[]
-        var get = channel.lib[].handle.get_function[Int]("ares_dns_record_rr_get_const")
+        var get = channel.lib[].ares_dns_record_rr_get_const
         var item = get(channel.context[].answer, Int32(1), Int(index))
         if not item:
             raise Error("EBADRESP: Missing DNS record")
@@ -179,31 +179,31 @@ def checkAnswer(query: Query) raises:
 
 def answerCount(query: Query) raises -> UInt32:
     ref channel = query.channel[]
-    var count = channel.lib[].handle.get_function[Int]("ares_dns_record_rr_cnt")
+    var count = channel.lib[].ares_dns_record_rr_cnt
     return UInt32(count(channel.context[].answer, Int32(1)))
 
 
 def answerKind(query: Query, index: UInt32) raises -> UInt32:
-    var kind = query.channel[].lib[].handle.get_function[UInt32]("ares_dns_rr_get_type")
+    var kind = query.channel[].lib[].ares_dns_rr_get_type
     return kind(query.record(index))
 
 
 def answerTtl(query: Query, index: UInt32) raises -> UInt32:
-    var ttl = query.channel[].lib[].handle.get_function[UInt32]("ares_dns_rr_get_ttl")
+    var ttl = query.channel[].lib[].ares_dns_rr_get_ttl
     return ttl(query.record(index))
 
 
 def answerNumber(query: Query, index: UInt32, key: UInt32) raises -> UInt32:
     var kind = answerKind(query, index)
     var field = kind * 100 + key
-    ref lib = query.channel[].lib[].handle
+    ref lib = query.channel[].lib[]
     if kind == 6:  # SOA
-        var word = lib.get_function[UInt32]("ares_dns_rr_get_u32")
+        var word = lib.ares_dns_rr_get_u32
         return word(query.record(index), field)
     if kind == 52 or kind == 257:  # TLSA, CAA
-        var byte = lib.get_function[UInt8]("ares_dns_rr_get_u8")
+        var byte = lib.ares_dns_rr_get_u8
         return UInt32(byte(query.record(index), field))
-    var short = lib.get_function[UInt16]("ares_dns_rr_get_u16")
+    var short = lib.ares_dns_rr_get_u16
     return UInt32(short(query.record(index), field))
 
 
@@ -212,9 +212,9 @@ comptime _Bytes = Pointer[UInt8, ImmUnsafeAnyOrigin]
 
 def answerText(query: Query, index: UInt32, key: UInt32) raises -> String:
     var field = answerKind(query, index) * 100 + key
-    ref lib = query.channel[].lib[].handle
+    ref lib = query.channel[].lib[]
     if field == 25703:  # CAA value is counted binary data.
-        var data = lib.get_function[Int]("ares_dns_rr_get_bin")
+        var data = lib.ares_dns_rr_get_bin
         var length = 0
         var value = data(query.record(index), field, Pointer(to=length))
         if not length:
@@ -222,15 +222,14 @@ def answerText(query: Query, index: UInt32, key: UInt32) raises -> String:
         # c-ares owns the answer storage until the callback returns.
         var bytes = _Bytes(unsafe_from_address=value)
         return String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=length))
-    var text = lib.get_function[Int]("ares_dns_rr_get_str")
+    var text = lib.ares_dns_rr_get_str
     var address = text(query.record(index), field)
     return copied(address) if address else String()
 
 
 def answerAddress(query: Query, index: UInt32) raises -> String:
     var kind = answerKind(query, index)
-    var name = String("ares_dns_rr_get_addr" if kind == 1 else "ares_dns_rr_get_addr6")
-    var get = query.channel[].lib[].handle.get_function[Int](name)
+    var get = query.channel[].lib[].ares_dns_rr_get_addr if kind == 1 else query.channel[].lib[].ares_dns_rr_get_addr6
     var address = get(query.record(index), kind * 100 + 1)
     var text = Array[UInt8, 46](fill=0)
     # c-ares owns the answer storage until the callback returns.
@@ -242,9 +241,9 @@ def answerAddress(query: Query, index: UInt32) raises -> String:
 
 
 def answerEntries(query: Query, index: UInt32) raises -> List[String]:
-    ref lib = query.channel[].lib[].handle
-    var count = lib.get_function[Int]("ares_dns_rr_get_abin_cnt")
-    var part = lib.get_function[Int]("ares_dns_rr_get_abin")
+    ref lib = query.channel[].lib[]
+    var count = lib.ares_dns_rr_get_abin_cnt
+    var part = lib.ares_dns_rr_get_abin
     var record = query.record(index)
     var fields = List[String]()
     for i in range(count(record, UInt32(1601))):
@@ -260,7 +259,7 @@ def answerEntries(query: Query, index: UInt32) raises -> List[String]:
 
 
 def answerBytes(query: Query, index: UInt32) raises -> List[UInt8]:
-    var data = query.channel[].lib[].handle.get_function[Int]("ares_dns_rr_get_bin")
+    var data = query.channel[].lib[].ares_dns_rr_get_bin
     var length = 0
     var address = data(query.record(index), UInt32(5204), Pointer(to=length))
     var result = List[UInt8](capacity=length)

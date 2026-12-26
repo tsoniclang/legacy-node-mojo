@@ -1,7 +1,7 @@
 from .inotify import Watching
 from std.ffi import OwnedDLHandle, RTLD, external_call
 from std.memory import ArcPointer
-from std.os import abort
+from ..system.loader import service
 from tsonic_runtime.inbox import Lock
 from tsonic_runtime.kqueue import Event, add, change, clear, events, queue, trigger, user
 from ..system.descriptor import close_descriptor, open_path
@@ -56,22 +56,63 @@ def _barrier(context: Int) abi("C"):
     pass
 
 
-def _stream(lib: OwnedDLHandle, root: String, context: Int) raises -> Int:
-    var cf = OwnedDLHandle("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD.NOW | RTLD.NODELETE)
-    var release = cf.get_function[NoneType]("CFRelease")
-    var string = cf.get_function[Int]("CFStringCreateWithBytes")
-    var array = cf.get_function[Int]("CFArrayCreate")
-    var make = lib.get_function[Int]("FSEventStreamCreate")
+def _foundation() raises -> OwnedDLHandle:
+    return OwnedDLHandle("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD.NOW | RTLD.NODELETE)
+
+
+def _events() raises -> OwnedDLHandle:
+    return OwnedDLHandle("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD.NOW | RTLD.NODELETE)
+
+
+comptime _Call[R: TrivialRegisterPassable] = type_of(service["foundation"](_foundation)[].get_function[R](""))
+
+
+struct _Calls(Movable):
+    var callbacks: Int
+    var CFRelease: _Call[NoneType]
+    var CFStringCreateWithBytes: _Call[Int]
+    var CFArrayCreate: _Call[Int]
+    var FSEventStreamCreate: _Call[Int]
+    var FSEventStreamSetDispatchQueue: _Call[NoneType]
+    var FSEventStreamStart: _Call[UInt8]
+    var FSEventStreamStop: _Call[NoneType]
+    var FSEventStreamInvalidate: _Call[NoneType]
+    var FSEventStreamRelease: _Call[NoneType]
+
+    def __init__(out self) raises:
+        ref cf = service["foundation"](_foundation)[]
+        ref events = service["events"](_events)[]
+        var callbacks = cf.get_symbol[NoneType]("kCFTypeArrayCallBacks")
+        if not callbacks:
+            raise Error("EIO: Missing CoreFoundation symbol kCFTypeArrayCallBacks")
+        self.callbacks = Int(callbacks.value())
+        self.CFRelease = cf.get_function[NoneType]("CFRelease")
+        self.CFStringCreateWithBytes = cf.get_function[Int]("CFStringCreateWithBytes")
+        self.CFArrayCreate = cf.get_function[Int]("CFArrayCreate")
+        self.FSEventStreamCreate = events.get_function[Int]("FSEventStreamCreate")
+        self.FSEventStreamSetDispatchQueue = events.get_function[NoneType]("FSEventStreamSetDispatchQueue")
+        self.FSEventStreamStart = events.get_function[UInt8]("FSEventStreamStart")
+        self.FSEventStreamStop = events.get_function[NoneType]("FSEventStreamStop")
+        self.FSEventStreamInvalidate = events.get_function[NoneType]("FSEventStreamInvalidate")
+        self.FSEventStreamRelease = events.get_function[NoneType]("FSEventStreamRelease")
+
+
+def _load() raises -> _Calls:
+    return _Calls()
+
+
+def _stream(calls: _Calls, root: String, context: Int) raises -> Int:
+    var release = calls.CFRelease
+    var string = calls.CFStringCreateWithBytes
+    var array = calls.CFArrayCreate
+    var make = calls.FSEventStreamCreate
     var bytes = root.as_bytes()
-    var callbacks = cf.get_symbol[NoneType]("kCFTypeArrayCallBacks")
-    if not callbacks:
-        raise Error("EIO: Missing CoreFoundation symbol kCFTypeArrayCallBacks")
     # The native calls borrow addresses from live storage (bytes, fields).
     var path = string(Int(0), bytes.unsafe_ptr(), len(bytes), UInt32(0x08000100), UInt8(0))
     if not path:
         raise Error("EINVAL: Invalid watch path")
     try:
-        var paths = array(Int(0), Pointer(to=path), Int(1), Int(callbacks.value()))
+        var paths = array(Int(0), Pointer(to=path), Int(1), calls.callbacks)
         if not paths:
             raise Error("ENOMEM: Cannot allocate watch paths")
         try:
@@ -87,7 +128,7 @@ def _stream(lib: OwnedDLHandle, root: String, context: Int) raises -> Int:
 
 
 struct _Folder(Movable):
-    var library: OwnedDLHandle
+    var calls: Pointer[_Calls, ImmUntrackedOrigin]
     var serial: Int
     var stream: Int
     var started: Bool
@@ -98,7 +139,7 @@ struct _Folder(Movable):
     var position: Int
 
     def __init__(out self, fd: Int32, root: String, recursive: Bool) raises:
-        self.library = OwnedDLHandle("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD.NOW | RTLD.NODELETE)
+        self.calls = service["fsevents"](_load)
         self.inbox = ArcPointer(_Inbox(fd))
         self.root = root
         self.recursive = recursive
@@ -109,16 +150,13 @@ struct _Folder(Movable):
         self.position = 0
 
     def begin(mut self) raises:
-        var bind = self.library.get_function[NoneType]("FSEventStreamSetDispatchQueue")
-        var start = self.library.get_function[UInt8]("FSEventStreamStart")
-        _ = self.library.get_function[NoneType]("FSEventStreamStop")
-        _ = self.library.get_function[NoneType]("FSEventStreamInvalidate")
-        _ = self.library.get_function[NoneType]("FSEventStreamRelease")
+        var bind = self.calls[].FSEventStreamSetDispatchQueue
+        var start = self.calls[].FSEventStreamStart
         # The filesystem call needs a byte address while the string is live.
         self.serial = external_call["dispatch_queue_create", Int]("tsonic.fs\0".as_bytes().unsafe_ptr(), Int(0))
         if not self.serial:
             raise Error("ENOMEM: Cannot allocate watch queue")
-        self.stream = _stream(self.library, self.root, Int(Pointer(to=self.inbox[])))
+        self.stream = _stream(self.calls[], self.root, Int(Pointer(to=self.inbox[])))
         if not self.stream:
             raise Error("EIO: Cannot create FSEvents stream")
         bind(self.stream, self.serial)
@@ -128,13 +166,10 @@ struct _Folder(Movable):
 
     def __deinit__(deinit self):
         if self.stream:
-            try:
-                if self.started:
-                    self.library.get_function[NoneType]("FSEventStreamStop")(self.stream)
-                self.library.get_function[NoneType]("FSEventStreamInvalidate")(self.stream)
-                self.library.get_function[NoneType]("FSEventStreamRelease")(self.stream)
-            except:
-                abort("Lost FSEvents cleanup symbols")
+            if self.started:
+                self.calls[].FSEventStreamStop(self.stream)
+            self.calls[].FSEventStreamInvalidate(self.stream)
+            self.calls[].FSEventStreamRelease(self.stream)
         if self.serial:
             var done = _barrier
             # The filesystem call takes a raw address while the backing storage is live.

@@ -3,19 +3,47 @@ from ..system.openssl import symbol
 from ..network.tls import NativeSession
 from ..text.cstring import copied
 from .peer import certificate
+from ..system.loader import service as once
+from ..system.openssl import Function, crypto_handle, ssl_handle
+
+
+struct _API(Movable):
+    var SSL_get_version: Function[Int]
+    var SSL_get_servername: Function[Int]
+    var SSL_get_current_cipher: Function[Int]
+    var SSL_CIPHER_get_name: Get
+    var OPENSSL_sk_num: def(Int) thin abi(.c) -> Int32
+    var OPENSSL_sk_value: def(Int, Int32) thin abi(.c) -> Int
+    var SSL_CTX_get_ciphers: Get
+
+    def __init__(out self) raises:
+        ref crypto = crypto_handle()[]
+        ref ssl = ssl_handle()[]
+        self.SSL_get_version = ssl.get_function[Int]("SSL_get_version")
+        self.SSL_get_servername = ssl.get_function[Int]("SSL_get_servername")
+        self.SSL_get_current_cipher = ssl.get_function[Int]("SSL_get_current_cipher")
+        self.SSL_CIPHER_get_name = symbol[Get](ssl, "SSL_CIPHER_get_name")
+        self.OPENSSL_sk_num = symbol[def(Int) thin abi(.c) -> Int32](crypto, "OPENSSL_sk_num")
+        self.OPENSSL_sk_value = symbol[def(Int, Int32) thin abi(.c) -> Int](crypto, "OPENSSL_sk_value")
+        self.SSL_CTX_get_ciphers = symbol[Get](ssl, "SSL_CTX_get_ciphers")
+
+
+def _load_api() raises -> _API:
+    return _API()
 
 
 def peerCertificate(session: NativeSession) raises -> Optional[List[String]]:
     ref state = session.state[]
-    var cert = state.api.peer(state.ssl)
+    var cert = state.api[].SSL_get0_peer_certificate(state.ssl)
     if not cert:
         return None
     return certificate(state.active.state[].library.crypto(), cert)
 
 
 def protocol(session: NativeSession) raises -> Optional[String]:
+    ref api = once["tls_init"](_load_api)[]
     ref state = session.state[]
-    var version = state.active.state[].library.tls().get_function[Int]("SSL_get_version")
+    var version = api.SSL_get_version
     var address = version(state.ssl)
     if not address:
         return None
@@ -23,8 +51,9 @@ def protocol(session: NativeSession) raises -> Optional[String]:
 
 
 def servername(session: NativeSession) raises -> Optional[String]:
+    ref api = once["tls_init"](_load_api)[]
     ref state = session.state[]
-    var name = state.active.state[].library.tls().get_function[Int]("SSL_get_servername")
+    var name = api.SSL_get_servername
     var address = name(state.ssl, Int32(0))
     if not address:
         return None
@@ -32,10 +61,10 @@ def servername(session: NativeSession) raises -> Optional[String]:
 
 
 def cipherName(session: NativeSession) raises -> Optional[String]:
+    ref api = once["tls_init"](_load_api)[]
     ref state = session.state[]
-    ref tls = state.active.state[].library.tls()
-    var current = tls.get_function[Int]("SSL_get_current_cipher")
-    var name = tls.get_function[Int]("SSL_CIPHER_get_name")
+    var current = api.SSL_get_current_cipher
+    var name = api.SSL_CIPHER_get_name
     var cipher = current(state.ssl)
     if not cipher:
         return None
@@ -58,11 +87,12 @@ def _include_ccm(context: NativeContext) raises:
 
 
 def _ciphers(context: NativeContext) raises -> List[String]:
+    ref api = once["tls_init"](_load_api)[]
     ref state = context.state[]
-    var size = symbol[def(Int) thin abi(.c) -> Int32](state.library.crypto(), "OPENSSL_sk_num")
-    var entry = symbol[def(Int, Int32) thin abi(.c) -> Int](state.library.crypto(), "OPENSSL_sk_value")
-    var names = symbol[Get](state.library.tls(), "SSL_CIPHER_get_name")
-    var ciphers = symbol[Get](state.library.tls(), "SSL_CTX_get_ciphers")
+    var size = api.OPENSSL_sk_num
+    var entry = api.OPENSSL_sk_value
+    var names = api.SSL_CIPHER_get_name
+    var ciphers = api.SSL_CTX_get_ciphers
     var stack = ciphers(state.pointer)
     var result = List[String]()
     for i in range(Int(size(stack))):

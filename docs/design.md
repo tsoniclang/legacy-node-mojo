@@ -281,6 +281,7 @@ compiler options and host.
 - `src/system/host.rules.json`
 - `src/system/host.ts`
 - `src/system/libraries.mojo`
+- `src/system/loader.mojo`
 - `src/system/linux.mojo`
 - `src/system/macos.mojo`
 - `src/system/signals.mojo`
@@ -417,3 +418,21 @@ absence of invalid reads or writes.
 - `test/cost/node.mojo`
 - `test/cost/files.mojo`
 - `test/cost/http.mojo`
+
+
+## Native service lifetime
+
+The first use of a service opens its library and resolves its functions
+together. Keep optional functions in optional fields and report a missing
+one only on use. Streams, hashes and formatters retain the immutable
+record. Their mutable state belongs to the instance. Choose the matching
+ICU version and resolve its suffixed names during construction.
+
+`system/loader.mojo` owns one atomic word per service. The package prefix
+in `system/__init__.mojo` keeps the two providers independent. The
+word starts at zero. Compare-exchange claims it for one constructor.
+Publish the complete record with release ordering and read it with
+acquire ordering. On failure restore zero and propagate the loader error.
+Keep the bounded records and handles alive through process exit so
+workers and destructors can still call them. System calls available
+through the ordinary platform link use that link directly.

@@ -1,1 +1,1 @@
-# Linux system calls shared by independent library modules.
+comptime PACKAGE = "tsonic_node_mojo_"

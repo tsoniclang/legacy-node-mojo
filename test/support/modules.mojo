@@ -291,10 +291,10 @@ def check_node(mut loop: rt_loop.Loop) raises:
 def node_crypto_checks() raises:
     var library = node_system_openssl.OpenSSL()
     var bytes: List[UInt8] = [1, 2, 3]
-    if len(node_crypto_functions.digest(library.crypto(), "SHA256", Span(bytes))) != 32:
+    if len(node_crypto_functions.digest("SHA256", Span(bytes))) != 32:
         raise Error("Digest width")
     var derived = List[UInt8](length=16, fill=0)
-    var calls = ArcPointer(node_system_openssl.DigestCalls())
+    var calls = node_system_openssl.digests()
     var kdf = node_crypto_derivation.Derivation(node_crypto_algorithms.digest_type(library.crypto(), calls[].names, "sha256"))
     var salt: List[UInt8] = [4, 5, 6]
     kdf.pbkdf(library.crypto(), Span(bytes), Span(salt), 2, derived)
@@ -343,7 +343,7 @@ def crypto(mut loop: rt_loop.Loop) raises:
     except error:
         raise Error(error.text)
     var bytes: List[UInt8] = [1, 2, 3]
-    if len(web_crypto_functions.digest(library.crypto(), "SHA256", Span(bytes))) != 32:
+    if len(web_crypto_functions.digest("SHA256", Span(bytes))) != 32:
         raise Error("Digest width")
     var lookup = library.crypto().get_function[Int]("EVP_get_digestbyname")
     var digest = String("SHA256\0")
@@ -431,7 +431,17 @@ def workers() raises:
         raise Error("worker number")
 
 
+def _trial() raises -> String:
+    return String("loader")
+
+
 def main() raises:
+    var first = node_system_loader.service["probe"](_trial)
+    var again = node_system_loader.service["probe"](_trial)
+    var web = web_system_loader.service["probe"](_trial)
+    if Int(first) != Int(again) or Int(first) == Int(web):
+        raise Error("Expected one record per package")
+
     workers()
     readline()
     children()

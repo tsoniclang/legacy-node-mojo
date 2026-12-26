@@ -3,6 +3,20 @@ from std.sys.info import CompilationTarget
 from .linux import fill_random as linux_random
 from .macos import fill_random as mac_random
 from .functions import digest
+from ..system.loader import service as once
+from ..system.openssl import Function, crypto_handle
+
+
+struct _API(Movable):
+    var CRYPTO_memcmp: Function[Int32]
+
+    def __init__(out self) raises:
+        ref crypto = crypto_handle()[]
+        self.CRYPTO_memcmp = crypto.get_function[Int32]("CRYPTO_memcmp")
+
+
+def _load_api() raises -> _API:
+    return _API()
 
 from ..text.bytes import hexadecimal
 from ..system.errors import terminated
@@ -11,7 +25,7 @@ from tsonic_runtime.loop import Loop
 from tsonic_runtime.task import Pending, Work
 from ..buffer import encodeText
 from ..string_decoder import NativeDecoder
-from ..system.openssl import OpenSSL, DigestCalls
+from ..system.openssl import OpenSSL, digests
 from .algorithms import names
 from .kdf import Scrypt, Settings
 from .state import HashHandle, HmacHandle, CipherHandle, DecipherHandle, SignHandle, VerifyHandle, KeyObjectHandle
@@ -23,20 +37,12 @@ from .derivation import agreement
 
 
 struct CryptoState(Defaultable, Movable):
-    var calls: Optional[ArcPointer[DigestCalls]]
     var random: List[UInt8]
     var next: Int
 
     def __init__(out self):
-        self.calls = None
         self.random = List[UInt8]()
         self.next = 0
-
-    def digests(mut self) raises -> ArcPointer[DigestCalls]:
-        if not self.calls:
-            self.calls = ArcPointer(DigestCalls())
-        return self.calls.value()
-
 
 def decode(text: String, encoding: String) raises -> List[UInt8]:
     if encoding == "hex" and len(text.as_bytes()) % 2:
@@ -52,7 +58,7 @@ def encode(data: Span[UInt8, _], encoding: String) -> String:
 
 
 def createHashNative(mut state: CryptoState, algorithm: String) raises -> HashHandle:
-    return HashHandle(ArcPointer(Hash(state.digests(), algorithm)))
+    return HashHandle(ArcPointer(Hash(digests(), algorithm)))
 
 
 def hashUpdateNative(handle: HashHandle, data: Span[UInt8, _]) raises:
@@ -78,7 +84,7 @@ def hashCopyNative(handle: HashHandle) raises -> HashHandle:
 
 
 def createHmacNative(mut state: CryptoState, algorithm: String, key: Span[UInt8, _]) raises -> HmacHandle:
-    return HmacHandle(ArcPointer(Hmac(state.digests(), algorithm, key)))
+    return HmacHandle(ArcPointer(Hmac(digests(), algorithm, key)))
 
 
 def hmacUpdateNative(handle: HmacHandle, data: Span[UInt8, _]) raises:
@@ -177,8 +183,7 @@ def decipherSetAutoPaddingNative(handle: DecipherHandle, enabled: Bool) raises:
 
 def digestBytes(algorithm: String, data: Span[UInt8, _]) raises -> String:
     _ = terminated(algorithm)
-    var owner = OpenSSL()
-    var result = digest(owner.crypto(), algorithm, data)
+    var result = digest(algorithm, data)
     return hexadecimal(Span(result))
 
 
@@ -255,8 +260,8 @@ def nodeRandomInt(minimum: UInt32, maximum: UInt32) raises -> UInt32:
 def nodeTimingSafeEqual(a: Span[UInt8, _], b: Span[UInt8, _]) raises -> Bool:
     if len(a) != len(b):
         raise Error("ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH: Inputs must have the same byte length")
-    var library = OpenSSL()
-    var compare = library.crypto().get_function[Int32]("CRYPTO_memcmp")
+    ref api = once["crypto_native"](_load_api)[]
+    var compare = api.CRYPTO_memcmp
     # The native calls borrow addresses from live storage (a, b).
     return compare(a.unsafe_ptr(), b.unsafe_ptr(), len(a)) == 0
 
@@ -335,7 +340,7 @@ def hkdfNative(mut loop: Loop, digest: String, var key: List[UInt8], var salt: L
 
 
 def createSignNative(mut state: CryptoState, algorithm: String) raises -> SignHandle:
-    return SignHandle(ArcPointer(Signing(state.digests(), algorithm)))
+    return SignHandle(ArcPointer(Signing(digests(), algorithm)))
 
 
 def signUpdateDataNative(handle: SignHandle, data: Span[UInt8, _]) raises:
@@ -357,7 +362,7 @@ def signTextWithKey(handle: SignHandle, pem: Span[UInt8, _], encoding: String) r
 
 
 def createVerifyNative(mut state: CryptoState, algorithm: String) raises -> VerifyHandle:
-    return VerifyHandle(ArcPointer(Signing(state.digests(), algorithm)))
+    return VerifyHandle(ArcPointer(Signing(digests(), algorithm)))
 
 
 def verifyUpdateDataNative(handle: VerifyHandle, data: Span[UInt8, _]) raises:
@@ -421,13 +426,13 @@ def keyObjectSymmetricKeySizeNative(handle: KeyObjectHandle) -> Optional[UInt32]
 
 
 def signDataKeyNative(mut state: CryptoState, var algorithm: Optional[String], data: Span[UInt8, _], key: KeyObjectHandle) raises -> List[UInt8]:
-    return sign(state.digests(), algorithm, data, key.value)
+    return sign(digests(), algorithm, data, key.value)
 
 
 def verifyDataKeyNative(
     mut state: CryptoState, var algorithm: Optional[String], data: Span[UInt8, _], key: KeyObjectHandle, signature: Span[UInt8, _]
 ) raises -> Bool:
-    return verify(state.digests(), algorithm, data, key.value, signature)
+    return verify(digests(), algorithm, data, key.value, signature)
 
 
 @fieldwise_init

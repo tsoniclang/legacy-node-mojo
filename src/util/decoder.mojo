@@ -1,17 +1,47 @@
 # Each handle owns the unfinished character sequence of one ICU converter.
 from std.memory import ArcPointer
-from std.os import abort
 from ..intl.icu import ICU, terminated, utf8
+from ..intl.icu import Call, installed, primary, versioned
+
+
+struct _Calls(Movable):
+    var ucnv_close: Call[NoneType]
+    var ucnv_open: Call[Int]
+    var ucnv_setToUCallBack: Call[NoneType]
+    var ucnv_toUnicode: Call[NoneType]
+    var ucnv_resetToUnicode: Call[NoneType]
+    var stop: Optional[Int]
+
+    def __init__(out self, ref[ImmUntrackedOrigin] uc: ICU) raises:
+        self.ucnv_close = uc.library[].get_function[NoneType]("ucnv_close" + uc.suffix)
+        self.ucnv_open = uc.library[].get_function[Int]("ucnv_open" + uc.suffix)
+        self.ucnv_setToUCallBack = uc.library[].get_function[NoneType]("ucnv_setToUCallBack" + uc.suffix)
+        self.ucnv_toUnicode = uc.library[].get_function[NoneType]("ucnv_toUnicode" + uc.suffix)
+        self.ucnv_resetToUnicode = uc.library[].get_function[NoneType]("ucnv_resetToUnicode" + uc.suffix)
+        var stop = uc.library[].get_symbol[NoneType]("UCNV_TO_U_CALLBACK_STOP" + uc.suffix)
+        self.stop = None
+        if stop:
+            self.stop = Int(stop.value())
+
+
+def _common() raises -> _Calls:
+    return _Calls(primary())
+
+
+def _paired() raises -> _Calls:
+    return _Calls(installed().uc)
+
 
 
 struct _Converter(Movable):
     var icu: ICU
     var address: Int
+    var calls: Pointer[_Calls, ImmUntrackedOrigin]
     var fatal: Bool
 
     def __init__(out self, var uc: ICU, label: String, fatal: Bool) raises:
-        _ = uc.library[].get_function[NoneType]("ucnv_close" + uc.suffix)
-        var open = uc.library[].get_function[Int]("ucnv_open" + uc.suffix)
+        self.calls = versioned["decoder"](uc, _common, _paired)
+        var open = self.calls[].ucnv_open
         var status = Int32(0)
         var name = terminated(label)
         # The decoder needs the address of name for the call.
@@ -23,31 +53,22 @@ struct _Converter(Movable):
         self.fatal = fatal
 
     def __deinit__(deinit self):
-        try:
-            self._close()
-        except:
-            abort()
-
-    def _close(self) raises:
-        ref uc = self.icu
-        var close = uc.library[].get_function[NoneType]("ucnv_close" + uc.suffix)
-        close(self.address)
+        self.calls[].ucnv_close(self.address)
 
     def stop_on_error(self) raises:
-        ref uc = self.icu
-        var set = uc.library[].get_function[NoneType]("ucnv_setToUCallBack" + uc.suffix)
-        var stop = uc.library[].get_symbol[NoneType]("UCNV_TO_U_CALLBACK_STOP" + uc.suffix)
+        var set = self.calls[].ucnv_setToUCallBack
+        var stop = self.calls[].stop
         if not stop:
             raise Error("ERR_ICU: Missing converter stop action")
         var status = Int32(0)
-        set(self.address, Int(stop.value()), Int(0), Int(0), Int(0), Pointer(to=status))
+        set(self.address, stop.value(), Int(0), Int(0), Int(0), Pointer(to=status))
         if status > 0:
             raise Error("ERR_ICU: Setting the converter stop action failed")
 
     def read(self, data: Span[UInt8, _], stream: Bool) raises -> String:
         ref uc = self.icu
-        var decode = uc.library[].get_function[NoneType]("ucnv_toUnicode" + uc.suffix)
-        var reset = uc.library[].get_function[NoneType]("ucnv_resetToUnicode" + uc.suffix)
+        var decode = self.calls[].ucnv_toUnicode
+        var reset = self.calls[].ucnv_resetToUnicode
         # The decoder writes into reserved storage and only the filled bytes are read.
         var source = data.unsafe_ptr()
         var limit = source.unsafe_offset(len(data))

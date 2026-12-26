@@ -1,6 +1,5 @@
 from std.sys import size_of
 from ..system.errors import terminated
-from std.memory import ArcPointer
 from ..system.openssl import DigestCalls, Parameter
 from .algorithms import digest_type
 from .material import require_success
@@ -8,12 +7,12 @@ from .pkey import require_pointer
 
 
 struct DigestState(Movable):
-    var calls: ArcPointer[DigestCalls]
+    var calls: Pointer[DigestCalls, ImmUntrackedOrigin]
     var context: Int
 
-    def __init__(out self, var calls: ArcPointer[DigestCalls]) raises:
-        self.context = require_pointer(calls[].library, calls[].allocate(), "Digest context")
-        self.calls = calls^
+    def __init__(out self, calls: Pointer[DigestCalls, ImmUntrackedOrigin]) raises:
+        self.context = require_pointer(calls[].library[], calls[].allocate(), "Digest context")
+        self.calls = calls
 
     def __deinit__(deinit self):
         self.close()
@@ -29,14 +28,14 @@ struct DigestState(Movable):
         return self.context
 
     def start(mut self, name: String) raises:
-        ref lib = self.calls[].library
+        ref lib = self.calls[].library[]
         var md = digest_type(lib, self.calls[].names, name)
         var init = self.calls[].start
         require_success(lib, init(self.context, md, Int(0)), "Digest initialization")
 
     def update(mut self, data: ImmSpan[UInt8, _]) raises:
         var ctx = self.active()
-        ref lib = self.calls[].library
+        ref lib = self.calls[].library[]
         var add = self.calls[].update
         # OpenSSL needs the address of data for the call.
         require_success(lib, add(ctx, data.unsafe_ptr(), len(data)), "Digest update")
@@ -45,8 +44,8 @@ struct DigestState(Movable):
 struct Hash(Movable):
     var digest: DigestState
 
-    def __init__(out self, var calls: ArcPointer[DigestCalls], algorithm: String) raises:
-        var state = DigestState(calls^)
+    def __init__(out self, calls: Pointer[DigestCalls, ImmUntrackedOrigin], algorithm: String) raises:
+        var state = DigestState(calls)
         state.start(algorithm)
         self.digest = state^
 
@@ -59,7 +58,7 @@ struct Hash(Movable):
     def duplicate(self) raises -> Self:
         var ctx = self.digest.active()
         var other = DigestState(self.digest.calls)
-        ref lib = other.calls[].library
+        ref lib = other.calls[].library[]
         var clone = other.calls[].duplicate
         require_success(lib, clone(other.context, ctx), "Digest copy")
         return Self(other^)
@@ -67,7 +66,7 @@ struct Hash(Movable):
     def finish(mut self) raises -> List[UInt8]:
         var ctx = self.digest.active()
         try:
-            ref lib = self.digest.calls[].library
+            ref lib = self.digest.calls[].library[]
             var finish = self.digest.calls[].finish
             # OpenSSL writes into reserved storage and only the filled bytes are read.
             var output = List[UInt8](unsafe_uninit_length=64)
@@ -82,9 +81,9 @@ struct Hash(Movable):
 def create_mac(calls: DigestCalls, name: ImmSpan[UInt8, _]) raises -> Int:
     # OpenSSL needs the address of name for the call.
     var mac = calls.mac_fetch(0, name.unsafe_ptr(), 0)
-    _ = require_pointer(calls.library, mac, "HMAC provider")
+    _ = require_pointer(calls.library[], mac, "HMAC provider")
     try:
-        return require_pointer(calls.library, calls.mac_create(mac), "HMAC context")
+        return require_pointer(calls.library[], calls.mac_create(mac), "HMAC context")
     finally:
         calls.mac_free(mac)
 
@@ -103,14 +102,14 @@ def start_mac(
     if len(key):
         data = key.unsafe_ptr()
     var status = calls.mac_init(context, data, len(key), params.unsafe_ptr())
-    require_success(calls.library, status, "HMAC initialization")
+    require_success(calls.library[], status, "HMAC initialization")
 
 
 struct Hmac(Movable):
-    var calls: ArcPointer[DigestCalls]
+    var calls: Pointer[DigestCalls, ImmUntrackedOrigin]
     var context: Int
 
-    def __init__(out self, var calls: ArcPointer[DigestCalls], algorithm: String, key: ImmSpan[UInt8, _]) raises:
+    def __init__(out self, calls: Pointer[DigestCalls, ImmUntrackedOrigin], algorithm: String, key: ImmSpan[UInt8, _]) raises:
         var name = terminated(algorithm)
         calls[].names.clear()
         var ctx = create_mac(calls[], "HMAC\0".as_bytes())
@@ -118,9 +117,9 @@ struct Hmac(Movable):
             start_mac(calls[], ctx, "digest\0".as_bytes(), Span(name), key)
         except problem:
             calls[].mac_release(ctx)
-            _ = digest_type(calls[].library, calls[].names, algorithm)
+            _ = digest_type(calls[].library[], calls[].names, algorithm)
             raise problem^
-        self.calls = calls^
+        self.calls = calls
         self.context = ctx
 
     def __deinit__(deinit self):
@@ -136,7 +135,7 @@ struct Hmac(Movable):
             raise Error("ERR_CRYPTO_HASH_FINALIZED: Digest already called")
         # OpenSSL needs the address of data for the call.
         var status = self.calls[].mac_update(self.context, data.unsafe_ptr(), len(data))
-        require_success(self.calls[].library, status, "HMAC update")
+        require_success(self.calls[].library[], status, "HMAC update")
 
     def finish(mut self) raises -> List[UInt8]:
         if not self.context:
@@ -146,7 +145,7 @@ struct Hmac(Movable):
             var output = List[UInt8](unsafe_uninit_length=64)
             var size = UInt(0)
             var status = self.calls[].mac_final(self.context, output.unsafe_ptr(), Pointer(to=size), 64)
-            require_success(self.calls[].library, status, "HMAC final")
+            require_success(self.calls[].library[], status, "HMAC final")
             output.shrink(Int(size))
             return output^
         finally:

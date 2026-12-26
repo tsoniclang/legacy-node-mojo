@@ -1,11 +1,47 @@
 from ..system.libraries import BROTLIENC
 from std.ffi import OwnedDLHandle, RTLD
-from std.os import abort
+from ..system.loader import service
 from ..streams.input import CodecInput
 
 
+def _open() raises -> OwnedDLHandle:
+    var owner: OwnedDLHandle
+    try:
+        owner = OwnedDLHandle(BROTLIENC, RTLD.NOW | RTLD.NODELETE)
+    except:
+        raise Error(String("Brotli compression requires ", BROTLIENC))
+    return owner^
+
+
+def _handle() raises -> ref[ImmUntrackedOrigin] OwnedDLHandle:
+    return service["brotli_encoder_handle"](_open)[]
+
+
+comptime _Call[R: TrivialRegisterPassable] = type_of(_handle().get_function[R](""))
+
+
+struct _Calls(Movable):
+    var BrotliEncoderCreateInstance: _Call[Int]
+    var BrotliEncoderSetParameter: _Call[Int32]
+    var BrotliEncoderDestroyInstance: _Call[NoneType]
+    var BrotliEncoderCompressStream: _Call[Int32]
+    var BrotliEncoderIsFinished: _Call[Int32]
+
+    def __init__(out self) raises:
+        ref lib = _handle()
+        self.BrotliEncoderCreateInstance = lib.get_function[Int]("BrotliEncoderCreateInstance")
+        self.BrotliEncoderSetParameter = lib.get_function[Int32]("BrotliEncoderSetParameter")
+        self.BrotliEncoderDestroyInstance = lib.get_function[NoneType]("BrotliEncoderDestroyInstance")
+        self.BrotliEncoderCompressStream = lib.get_function[Int32]("BrotliEncoderCompressStream")
+        self.BrotliEncoderIsFinished = lib.get_function[Int32]("BrotliEncoderIsFinished")
+
+
+def _load() raises -> _Calls:
+    return _Calls()
+
+
 struct BrotliEncoder(Movable):
-    var library: OwnedDLHandle
+    var calls: Pointer[_Calls, ImmUntrackedOrigin]
     var state: Int
     var chunk: Int
     var input: CodecInput
@@ -19,16 +55,10 @@ struct BrotliEncoder(Movable):
     ) raises:
         if chunk == 0:
             raise Error("ERR_OUT_OF_RANGE: Invalid Brotli chunk size")
-        var owner: OwnedDLHandle
-        try:
-            owner = OwnedDLHandle(BROTLIENC, RTLD.NOW | RTLD.NODELETE)
-        except:
-            raise Error(String("Brotli compression requires ", BROTLIENC))
-        _ = owner.get_function[Int32]("BrotliEncoderCompressStream")
-        _ = owner.get_function[Int32]("BrotliEncoderIsFinished")
-        var create = owner.get_function[Int]("BrotliEncoderCreateInstance")
-        var configure = owner.get_function[Int32]("BrotliEncoderSetParameter")
-        var destroy = owner.get_function[NoneType]("BrotliEncoderDestroyInstance")
+        var calls = service["brotli_encoder"](_load)
+        var create = calls[].BrotliEncoderCreateInstance
+        var configure = calls[].BrotliEncoderSetParameter
+        var destroy = calls[].BrotliEncoderDestroyInstance
         var state = create(Int(0), Int(0), Int(0))
         if not state:
             raise Error("Cannot allocate Brotli encoder")
@@ -44,26 +74,20 @@ struct BrotliEncoder(Movable):
             if configure(state, Int32(2), UInt32(window.value())) == 0:
                 destroy(state)
                 raise Error("Invalid Brotli window")
-        self.library = owner^
+        self.calls = calls
         self.state = state
         self.chunk = Int(chunk)
         self.input = CodecInput()
 
     def __deinit__(deinit self):
-        try:
-            self._close()
-        except:
-            abort()
-
-    def _close(self) raises:
-        var release = self.library.get_function[NoneType]("BrotliEncoderDestroyInstance")
+        var release = self.calls[].BrotliEncoderDestroyInstance
         release(self.state)
 
     def pull(mut self, data: Span[UInt8, _]) raises -> Optional[List[UInt8]]:
         if not self.input.ready():
             return None
-        var compress = self.library.get_function[Int32]("BrotliEncoderCompressStream")
-        var finished = self.library.get_function[Int32]("BrotliEncoderIsFinished")
+        var compress = self.calls[].BrotliEncoderCompressStream
+        var finished = self.calls[].BrotliEncoderIsFinished
         ref input = self.input
         var available = len(data) - input.offset
         # The codec writes into reserved storage and only the filled bytes are read.

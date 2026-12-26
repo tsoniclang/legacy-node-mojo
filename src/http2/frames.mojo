@@ -1,6 +1,94 @@
 from std.collections import Deque
-from std.ffi import OwnedDLHandle
+from std.ffi import OwnedDLHandle, RTLD
 from std.memory import ArcPointer, unsafe_memcpy
+
+from ..system.libraries import NGHTTP2
+from ..system.loader import service
+comptime _Free = def(Int) thin abi(.c)
+
+
+def _open_library() raises -> OwnedDLHandle:
+    return OwnedDLHandle(NGHTTP2, RTLD.NOW | RTLD.NODELETE)
+
+
+comptime _Call[R: TrivialRegisterPassable] = type_of(service["http2_handle"](_open_library)[].get_function[R](""))
+
+
+struct Library(Movable):
+    var free: _Free
+    var nghttp2_option_new: _Call[Int32]
+    var nghttp2_option_set_no_auto_window_update: _Call[NoneType]
+    var nghttp2_option_set_peer_max_concurrent_streams: _Call[NoneType]
+    var nghttp2_session_callbacks_new: _Call[Int32]
+    var nghttp2_session_callbacks_del: _Call[NoneType]
+    var nghttp2_option_del: _Call[NoneType]
+    var nghttp2_session_server_new2: _Call[Int32]
+    var nghttp2_session_client_new2: _Call[Int32]
+    var nghttp2_submit_settings: _Call[Int32]
+    var nghttp2_session_get_remote_settings: _Call[UInt32]
+    var nghttp2_session_get_local_settings: _Call[UInt32]
+    var nghttp2_session_mem_recv2: _Call[Int]
+    var nghttp2_session_consume_connection: _Call[Int32]
+    var nghttp2_session_mem_send2: _Call[Int]
+    var nghttp2_submit_headers: _Call[Int32]
+    var nghttp2_submit_data2: _Call[Int32]
+    var nghttp2_session_consume_stream: _Call[Int32]
+    var nghttp2_submit_rst_stream: _Call[Int32]
+    var nghttp2_submit_ping: _Call[Int32]
+    var nghttp2_session_get_last_proc_stream_id: _Call[Int32]
+    var nghttp2_submit_goaway: _Call[Int32]
+    var nghttp2_session_callbacks_set_on_begin_headers_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_header_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_data_chunk_recv_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_frame_recv_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_stream_close_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_frame_send_callback: _Call[NoneType]
+    var nghttp2_session_callbacks_set_on_frame_not_send_callback: _Call[NoneType]
+
+    def __init__(out self) raises:
+        ref lib = service["http2_handle"](_open_library)[]
+        var version = lib.get_function[Int]("nghttp2_version")
+        if not version(Int32(0x014500)):
+            raise Error("ERR_HTTP2_SESSION_ERROR: libnghttp2 1.69 or later is required")
+        var release = lib.get_symbol[NoneType]("nghttp2_session_del")
+        if not release:
+            raise Error("ERR_HTTP2_SESSION_ERROR: Missing nghttp2_session_del")
+        var address = release.value()
+        # The resolved destructor has the nghttp2 session deletion signature.
+        self.free = Pointer(to=address).unsafe_bitcast[_Free]()[]
+        self.nghttp2_option_new = lib.get_function[Int32]("nghttp2_option_new")
+        self.nghttp2_option_set_no_auto_window_update = lib.get_function[NoneType]("nghttp2_option_set_no_auto_window_update")
+        self.nghttp2_option_set_peer_max_concurrent_streams = lib.get_function[NoneType]("nghttp2_option_set_peer_max_concurrent_streams")
+        self.nghttp2_session_callbacks_new = lib.get_function[Int32]("nghttp2_session_callbacks_new")
+        self.nghttp2_session_callbacks_del = lib.get_function[NoneType]("nghttp2_session_callbacks_del")
+        self.nghttp2_option_del = lib.get_function[NoneType]("nghttp2_option_del")
+        self.nghttp2_session_server_new2 = lib.get_function[Int32]("nghttp2_session_server_new2")
+        self.nghttp2_session_client_new2 = lib.get_function[Int32]("nghttp2_session_client_new2")
+        self.nghttp2_submit_settings = lib.get_function[Int32]("nghttp2_submit_settings")
+        self.nghttp2_session_get_remote_settings = lib.get_function[UInt32]("nghttp2_session_get_remote_settings")
+        self.nghttp2_session_get_local_settings = lib.get_function[UInt32]("nghttp2_session_get_local_settings")
+        self.nghttp2_session_mem_recv2 = lib.get_function[Int]("nghttp2_session_mem_recv2")
+        self.nghttp2_session_consume_connection = lib.get_function[Int32]("nghttp2_session_consume_connection")
+        self.nghttp2_session_mem_send2 = lib.get_function[Int]("nghttp2_session_mem_send2")
+        self.nghttp2_submit_headers = lib.get_function[Int32]("nghttp2_submit_headers")
+        self.nghttp2_submit_data2 = lib.get_function[Int32]("nghttp2_submit_data2")
+        self.nghttp2_session_consume_stream = lib.get_function[Int32]("nghttp2_session_consume_stream")
+        self.nghttp2_submit_rst_stream = lib.get_function[Int32]("nghttp2_submit_rst_stream")
+        self.nghttp2_submit_ping = lib.get_function[Int32]("nghttp2_submit_ping")
+        self.nghttp2_session_get_last_proc_stream_id = lib.get_function[Int32]("nghttp2_session_get_last_proc_stream_id")
+        self.nghttp2_submit_goaway = lib.get_function[Int32]("nghttp2_submit_goaway")
+        self.nghttp2_session_callbacks_set_on_begin_headers_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_begin_headers_callback")
+        self.nghttp2_session_callbacks_set_on_header_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_header_callback")
+        self.nghttp2_session_callbacks_set_on_data_chunk_recv_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_data_chunk_recv_callback")
+        self.nghttp2_session_callbacks_set_on_frame_recv_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_recv_callback")
+        self.nghttp2_session_callbacks_set_on_stream_close_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_stream_close_callback")
+        self.nghttp2_session_callbacks_set_on_frame_send_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_send_callback")
+        self.nghttp2_session_callbacks_set_on_frame_not_send_callback = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_not_send_callback")
+
+
+def load() raises -> Library:
+    return Library()
+
 
 # The callback ABI is from nghttp2/nghttp2.h. The common frame header is
 # the prefix of every frame. Only the GOAWAY callback reads its extension.
@@ -193,14 +281,14 @@ def provider() -> Provider:
     return Provider(0, _read)
 
 
-def install(lib: OwnedDLHandle, callbacks: Int) raises:
-    var begin = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_begin_headers_callback")
-    var header = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_header_callback")
-    var data = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_data_chunk_recv_callback")
-    var receive = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_recv_callback")
-    var close = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_stream_close_callback")
-    var sent = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_send_callback")
-    var unsent = lib.get_function[NoneType]("nghttp2_session_callbacks_set_on_frame_not_send_callback")
+def install(lib: Library, callbacks: Int) raises:
+    var begin = lib.nghttp2_session_callbacks_set_on_begin_headers_callback
+    var header = lib.nghttp2_session_callbacks_set_on_header_callback
+    var data = lib.nghttp2_session_callbacks_set_on_data_chunk_recv_callback
+    var receive = lib.nghttp2_session_callbacks_set_on_frame_recv_callback
+    var close = lib.nghttp2_session_callbacks_set_on_stream_close_callback
+    var sent = lib.nghttp2_session_callbacks_set_on_frame_send_callback
+    var unsent = lib.nghttp2_session_callbacks_set_on_frame_not_send_callback
     begin(callbacks, _begin)
     header(callbacks, _header)
     data(callbacks, _data)

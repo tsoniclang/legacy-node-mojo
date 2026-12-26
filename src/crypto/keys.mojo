@@ -6,6 +6,40 @@ from ..text.cstring import copied
 from .handles import NativeCryptoKey
 from .material import Details, Key, PKey, Secret, require_success
 from .pkey import address, generate_key, require_pointer, to_spki, from_der
+from ..system.loader import service as once
+from ..system.openssl import Function, crypto_handle
+
+
+struct _API(Movable):
+    var PEM_read_bio_PrivateKey: Function[Int]
+    var PEM_read_bio_PUBKEY: Function[Int]
+    var EVP_PKEY_get0_type_name: Function[Int]
+    var BIO_new_mem_buf: Function[Int]
+    var BIO_free: Function[Int32]
+    var BIO_s_mem: Function[Int]
+    var BIO_new: Function[Int]
+    var BIO_ctrl_pending: Function[Int]
+    var BIO_read_ex: Function[Int32]
+    var PEM_write_bio_PKCS8PrivateKey: Function[Int32]
+    var PEM_write_bio_PUBKEY: Function[Int32]
+
+    def __init__(out self) raises:
+        ref crypto = crypto_handle()[]
+        self.PEM_read_bio_PrivateKey = crypto.get_function[Int]("PEM_read_bio_PrivateKey")
+        self.PEM_read_bio_PUBKEY = crypto.get_function[Int]("PEM_read_bio_PUBKEY")
+        self.EVP_PKEY_get0_type_name = crypto.get_function[Int]("EVP_PKEY_get0_type_name")
+        self.BIO_new_mem_buf = crypto.get_function[Int]("BIO_new_mem_buf")
+        self.BIO_free = crypto.get_function[Int32]("BIO_free")
+        self.BIO_s_mem = crypto.get_function[Int]("BIO_s_mem")
+        self.BIO_new = crypto.get_function[Int]("BIO_new")
+        self.BIO_ctrl_pending = crypto.get_function[Int]("BIO_ctrl_pending")
+        self.BIO_read_ex = crypto.get_function[Int32]("BIO_read_ex")
+        self.PEM_write_bio_PKCS8PrivateKey = crypto.get_function[Int32]("PEM_write_bio_PKCS8PrivateKey")
+        self.PEM_write_bio_PUBKEY = crypto.get_function[Int32]("PEM_write_bio_PUBKEY")
+
+
+def _load_api() raises -> _API:
+    return _API()
 
 
 def wrong_key() -> Error:
@@ -13,8 +47,9 @@ def wrong_key() -> Error:
 
 
 def _wrap(var material: PKey, private: Bool) raises -> NativeCryptoKey:
+    ref api = once["crypto_keys"](_load_api)[]
     ref lib = material.owner.crypto()
-    var name = lib.get_function[Int]("EVP_PKEY_get0_type_name")
+    var name = api.EVP_PKEY_get0_type_name
     var label = copied(require_pointer(lib, name(material.address), "Missing key type"))
     var info = Details(label.lower(), None, None, None)
     info.kind = "private" if private else "public"
@@ -40,12 +75,12 @@ def public_key(key: NativeCryptoKey) raises -> NativeCryptoKey:
 
 
 def _load(lib: OwnedDLHandle, text: Span[UInt8, _], private: Bool) raises -> Int:
+    ref api = once["crypto_keys"](_load_api)[]
     if not len(text) or len(text) > 2147483647:
         return 0
-    var memory = lib.get_function[Int]("BIO_new_mem_buf")
-    var close = lib.get_function[Int32]("BIO_free")
-    var name = String("PEM_read_bio_PrivateKey" if private else "PEM_read_bio_PUBKEY")
-    var read = lib.get_function[Int](name)
+    var memory = api.BIO_new_mem_buf
+    var close = api.BIO_free
+    var read = api.PEM_read_bio_PrivateKey if private else api.PEM_read_bio_PUBKEY
     # OpenSSL needs the address of text for the call.
     var bio = require_pointer(lib, memory(text.unsafe_ptr(), Int32(len(text))), "PEM input")
     try:
@@ -75,20 +110,21 @@ def load_key(text: Span[UInt8, _], private: Bool) raises -> NativeCryptoKey:
 
 
 def _pem(lib: OwnedDLHandle, key: Int, private: Bool) raises -> String:
-    var memory = lib.get_function[Int]("BIO_s_mem")
-    var create = lib.get_function[Int]("BIO_new")
-    var close = lib.get_function[Int32]("BIO_free")
-    var pending = lib.get_function[Int]("BIO_ctrl_pending")
-    var read = lib.get_function[Int32]("BIO_read_ex")
+    ref api = once["crypto_keys"](_load_api)[]
+    var memory = api.BIO_s_mem
+    var create = api.BIO_new
+    var close = api.BIO_free
+    var pending = api.BIO_ctrl_pending
+    var read = api.BIO_read_ex
     var bio = require_pointer(lib, create(memory()), "PEM output")
     try:
         clear_errors(lib)
         if private:
-            var write_key = lib.get_function[Int32]("PEM_write_bio_PKCS8PrivateKey")
+            var write_key = api.PEM_write_bio_PKCS8PrivateKey
             var status = write_key(bio, key, Int(0), Int(0), Int32(0), Int(0), Int(0))
             require_success(lib, status, "Private key export")
         else:
-            var write_key = lib.get_function[Int32]("PEM_write_bio_PUBKEY")
+            var write_key = api.PEM_write_bio_PUBKEY
             require_success(lib, write_key(bio, key), "Public key export")
         var size = pending(bio)
         # The BIO reports the byte count to copy before it is freed.

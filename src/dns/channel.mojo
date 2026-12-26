@@ -23,7 +23,14 @@ def check(status: Int32) raises:
 
 comptime _Free = def(Int) thin abi(.c)
 comptime _Copy = def(Int) thin abi(.c) -> Int
-comptime _End = def() thin abi(.c)
+from ..system.loader import service
+
+
+def _open_library() raises -> OwnedDLHandle:
+    return OwnedDLHandle(CARES, RTLD.NOW | RTLD.NODELETE)
+
+
+comptime _Call[R: TrivialRegisterPassable] = type_of(service["ares_handle"](_open_library)[].get_function[R](""))
 
 
 def _symbol[F: TrivialRegisterPassable](library: OwnedDLHandle, name: String) raises -> F:
@@ -36,29 +43,69 @@ def _symbol[F: TrivialRegisterPassable](library: OwnedDLHandle, name: String) ra
 
 
 struct Library(Movable):
-    var handle: OwnedDLHandle
+    var ares_dns_record_rr_get_const: _Call[Int]
+    var ares_dns_record_rr_cnt: _Call[Int]
+    var ares_dns_rr_get_type: _Call[UInt32]
+    var ares_dns_rr_get_ttl: _Call[UInt32]
+    var ares_dns_rr_get_u32: _Call[UInt32]
+    var ares_dns_rr_get_u8: _Call[UInt8]
+    var ares_dns_rr_get_u16: _Call[UInt16]
+    var ares_dns_rr_get_bin: _Call[Int]
+    var ares_dns_rr_get_str: _Call[Int]
+    var ares_dns_rr_get_addr: _Call[Int]
+    var ares_dns_rr_get_addr6: _Call[Int]
+    var ares_dns_rr_get_abin_cnt: _Call[Int]
+    var ares_dns_rr_get_abin: _Call[Int]
+    var ares_set_local_ip4: _Call[NoneType]
+    var ares_set_local_ip6: _Call[NoneType]
+    var ares_init_options: _Call[Int32]
+    var ares_dns_pton: _Call[Int]
+    var ares_dns_addr_to_ptr: _Call[Int]
+    var ares_set_servers_csv: _Call[Int32]
+    var ares_get_servers_csv: _Call[Int]
+    var ares_query_dnsrec: _Call[Int32]
+    var ares_timeout: _Call[Int]
+    var ares_process_fd: _Call[NoneType]
     var destroy: _Free
     var dispose: _Free
     var free: _Free
     var duplicate: _Copy
-    var finish: _End
 
     def __init__(out self) raises:
-        self.handle = OwnedDLHandle(CARES, RTLD.NOW | RTLD.NODELETE)
-        self.destroy = _symbol[_Free](self.handle, "ares_destroy")
-        self.dispose = _symbol[_Free](self.handle, "ares_dns_record_destroy")
-        self.free = _symbol[_Free](self.handle, "ares_free_string")
-        self.duplicate = _symbol[_Copy](self.handle, "ares_dns_record_duplicate")
-        var cleanup = _symbol[_End](self.handle, "ares_library_cleanup")
-        var start = self.handle.get_function[Int32]("ares_library_init")
+        ref handle = service["ares_handle"](_open_library)[]
+        self.destroy = _symbol[_Free](handle, "ares_destroy")
+        self.dispose = _symbol[_Free](handle, "ares_dns_record_destroy")
+        self.free = _symbol[_Free](handle, "ares_free_string")
+        self.duplicate = _symbol[_Copy](handle, "ares_dns_record_duplicate")
+        self.ares_dns_record_rr_get_const = handle.get_function[Int]("ares_dns_record_rr_get_const")
+        self.ares_dns_record_rr_cnt = handle.get_function[Int]("ares_dns_record_rr_cnt")
+        self.ares_dns_rr_get_type = handle.get_function[UInt32]("ares_dns_rr_get_type")
+        self.ares_dns_rr_get_ttl = handle.get_function[UInt32]("ares_dns_rr_get_ttl")
+        self.ares_dns_rr_get_u32 = handle.get_function[UInt32]("ares_dns_rr_get_u32")
+        self.ares_dns_rr_get_u8 = handle.get_function[UInt8]("ares_dns_rr_get_u8")
+        self.ares_dns_rr_get_u16 = handle.get_function[UInt16]("ares_dns_rr_get_u16")
+        self.ares_dns_rr_get_bin = handle.get_function[Int]("ares_dns_rr_get_bin")
+        self.ares_dns_rr_get_str = handle.get_function[Int]("ares_dns_rr_get_str")
+        self.ares_dns_rr_get_addr = handle.get_function[Int]("ares_dns_rr_get_addr")
+        self.ares_dns_rr_get_addr6 = handle.get_function[Int]("ares_dns_rr_get_addr6")
+        self.ares_dns_rr_get_abin_cnt = handle.get_function[Int]("ares_dns_rr_get_abin_cnt")
+        self.ares_dns_rr_get_abin = handle.get_function[Int]("ares_dns_rr_get_abin")
+        self.ares_set_local_ip4 = handle.get_function[NoneType]("ares_set_local_ip4")
+        self.ares_set_local_ip6 = handle.get_function[NoneType]("ares_set_local_ip6")
+        self.ares_init_options = handle.get_function[Int32]("ares_init_options")
+        self.ares_dns_pton = handle.get_function[Int]("ares_dns_pton")
+        self.ares_dns_addr_to_ptr = handle.get_function[Int]("ares_dns_addr_to_ptr")
+        self.ares_set_servers_csv = handle.get_function[Int32]("ares_set_servers_csv")
+        self.ares_get_servers_csv = handle.get_function[Int]("ares_get_servers_csv")
+        self.ares_query_dnsrec = handle.get_function[Int32]("ares_query_dnsrec")
+        self.ares_timeout = handle.get_function[Int]("ares_timeout")
+        self.ares_process_fd = handle.get_function[NoneType]("ares_process_fd")
+        var start = handle.get_function[Int32]("ares_library_init")
         check(start(Int32(3)))
-        self.finish = cleanup
 
-    def __deinit__(deinit self):
-        self._cleanup()
 
-    def _cleanup(self):
-        self.finish()
+def _load() raises -> Library:
+    return Library()
 
 
 struct Context(Movable):
@@ -146,7 +193,6 @@ struct Settings(Movable):
     var servers: Optional[String]
     var ipv4: Optional[NativeAddress]
     var ipv6: Optional[NativeAddress]
-    var library: Optional[ArcPointer[Library]]
     var active: List[ArcPointer[Context]]
 
     def __init__(out self, timeout: Int32 = -1, tries: Int32 = 4):
@@ -155,30 +201,24 @@ struct Settings(Movable):
         self.servers = None
         self.ipv4 = None
         self.ipv6 = None
-        self.library = None
         self.active = {}
 
-    def load(mut self) raises -> ArcPointer[Library]:
-        if not self.library:
-            self.library = ArcPointer(Library())
-        return self.library.value()
-
-    def bind(self, lib: OwnedDLHandle, channel: Int) raises:
+    def bind(self, lib: Library, channel: Int) raises:
         if self.ipv4:
-            var bind4 = lib.get_function[NoneType]("ares_set_local_ip4")
+            var bind4 = lib.ares_set_local_ip4
             ref data = self.ipv4.value().state[].data
             var host = UInt32(0)
             for i in range(4, 8):
                 host = (host << 8) | UInt32(data[i])
             bind4(channel, host)
         if self.ipv6:
-            var bind6 = lib.get_function[NoneType]("ares_set_local_ip6")
+            var bind6 = lib.ares_set_local_ip6
             # The IPv6 address begins eight bytes into sockaddr_in6.
             bind6(channel, self.ipv6.value().state[].data.unsafe_ptr().unsafe_offset(8))
 
 
-def _open(lib: OwnedDLHandle, settings: Settings, context: ArcPointer[Context]) raises -> Int:
-    var init = lib.get_function[Int32]("ares_init_options")
+def _open(lib: Library, settings: Settings, context: ArcPointer[Context]) raises -> Int:
+    var init = lib.ares_init_options
     # The channel keeps its callback context alive until teardown.
     var address = Pointer(to=context[]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
     var options = _Options(settings.timeout, settings.tries, address)
@@ -191,8 +231,8 @@ def _open(lib: OwnedDLHandle, settings: Settings, context: ArcPointer[Context]) 
 
 
 def _reverse(lib: Library, name: String) raises -> String:
-    var parse = lib.handle.get_function[Int]("ares_dns_pton")
-    var to_ptr = lib.handle.get_function[Int]("ares_dns_addr_to_ptr")
+    var parse = lib.ares_dns_pton
+    var to_ptr = lib.ares_dns_addr_to_ptr
     var addr = Array[Int32, 5](fill=0)  # ares_addr family and 16 address bytes
     var length = 0
     # The native calls borrow addresses from live storage (name, addr).
@@ -208,29 +248,29 @@ def _reverse(lib: Library, name: String) raises -> String:
 
 struct Channel(Movable):
     var settings: ArcPointer[Settings]
-    var lib: ArcPointer[Library]
+    var lib: Pointer[Library, ImmUntrackedOrigin]
     var context: ArcPointer[Context]
     var handle: Int
 
     def __init__(out self, settings: ArcPointer[Settings]) raises:
         self.settings = settings
-        self.lib = settings[].load()
+        self.lib = service["ares"](_load)
         self.context = ArcPointer(Context(self.lib[].duplicate))
-        self.handle = _open(self.lib[].handle, settings[], self.context)
+        self.handle = _open(self.lib[], settings[], self.context)
 
     def configure(self) raises:
-        self.settings[].bind(self.lib[].handle, self.handle)
+        self.settings[].bind(self.lib[], self.handle)
         if self.settings[].servers:
             self.set_servers(self.settings[].servers.value())
 
     def set_servers(self, servers: String) raises:
-        var apply = self.lib[].handle.get_function[Int32]("ares_set_servers_csv")
+        var apply = self.lib[].ares_set_servers_csv
         # ares_set_servers_csv needs the address of servers for the call.
         if apply(self.handle, servers.as_bytes().unsafe_ptr()) != 0:
             raise Error("ERR_INVALID_IP_ADDRESS: Invalid DNS server address")
 
     def servers(self) raises -> List[String]:
-        var get = self.lib[].handle.get_function[Int]("ares_get_servers_csv")
+        var get = self.lib[].ares_get_servers_csv
         var address = get(self.handle)
         if not address:
             return []
@@ -251,7 +291,7 @@ struct Channel(Movable):
         if "\0" in name:
             raise Error("EINVAL: Invalid DNS query name")
         self.configure()
-        var query = self.lib[].handle.get_function[Int32]("ares_query_dnsrec")
+        var query = self.lib[].ares_query_dnsrec
         var target = name + "\0"
         if not kind:
             target = _reverse(self.lib[], target) + "\0"
@@ -263,7 +303,7 @@ struct Channel(Movable):
         ))
 
     def timeout(self) raises -> UInt64:
-        var next = self.lib[].handle.get_function[Int]("ares_timeout")
+        var next = self.lib[].ares_timeout
         var interval = Array[Int, 2](fill=0)
         # ares_timeout needs the address of interval for the call.
         if not next(self.handle, Int(0), interval.unsafe_ptr()):
@@ -282,7 +322,7 @@ struct Channel(Movable):
                 input_fd = fd
             else:
                 output_fd = ~fd
-        var step = self.lib[].handle.get_function[NoneType]("ares_process_fd")
+        var step = self.lib[].ares_process_fd
         step(self.handle, input_fd, output_fd)
 
     def __deinit__(deinit self):

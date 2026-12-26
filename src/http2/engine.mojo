@@ -1,7 +1,6 @@
-from ..system.libraries import NGHTTP2
-from std.ffi import OwnedDLHandle, RTLD
+from ..system.loader import service
 from std.memory import ArcPointer
-from .frames import Body, Context, Event, install, provider
+from .frames import Library, load, Body, Context, Event, install, provider
 
 
 def _check(status: Int32) raises:
@@ -9,10 +8,10 @@ def _check(status: Int32) raises:
         raise Error(String("ERR_HTTP2_SESSION_ERROR: nghttp2 returned ", status))
 
 
-def _options(lib: OwnedDLHandle, maximum: UInt32) raises -> Int:
-    var create = lib.get_function[Int32]("nghttp2_option_new")
-    var manual = lib.get_function[NoneType]("nghttp2_option_set_no_auto_window_update")
-    var peers = lib.get_function[NoneType]("nghttp2_option_set_peer_max_concurrent_streams")
+def _options(lib: Library, maximum: UInt32) raises -> Int:
+    var create = lib.nghttp2_option_new
+    var manual = lib.nghttp2_option_set_no_auto_window_update
+    var peers = lib.nghttp2_option_set_peer_max_concurrent_streams
     var options = 0
     _check(create(Pointer(to=options)))
     manual(options, Int32(1))
@@ -20,12 +19,11 @@ def _options(lib: OwnedDLHandle, maximum: UInt32) raises -> Int:
     return options
 
 
-def _start(lib: OwnedDLHandle, ctx: ArcPointer[Context], server: Bool, maximum: UInt32) raises -> Int:
-    var create = lib.get_function[Int32]("nghttp2_session_callbacks_new")
-    var release = lib.get_function[NoneType]("nghttp2_session_callbacks_del")
-    var cleanup = lib.get_function[NoneType]("nghttp2_option_del")
-    var name = String("nghttp2_session_server_new2" if server else "nghttp2_session_client_new2")
-    var make = lib.get_function[Int32](name)
+def _start(lib: Library, ctx: ArcPointer[Context], server: Bool, maximum: UInt32) raises -> Int:
+    var create = lib.nghttp2_session_callbacks_new
+    var release = lib.nghttp2_session_callbacks_del
+    var cleanup = lib.nghttp2_option_del
+    var make = lib.nghttp2_session_server_new2 if server else lib.nghttp2_session_client_new2
     var callbacks = 0
     var session = 0
     _check(create(Pointer(to=callbacks)))
@@ -40,34 +38,23 @@ def _start(lib: OwnedDLHandle, ctx: ArcPointer[Context], server: Bool, maximum: 
     return session
 
 
-comptime _Free = def(Int) thin abi(.c)
 
 
 struct Engine(Movable):
-    var lib: OwnedDLHandle
-    var free: _Free
+    var lib: Pointer[Library, ImmUntrackedOrigin]
     var ctx: ArcPointer[Context]
     var session: Int
 
     def __init__(out self, server: Bool, maximum: UInt32, limit: UInt32) raises:
-        self.lib = OwnedDLHandle(NGHTTP2, RTLD.NOW | RTLD.NODELETE)
-        var version = self.lib.get_function[Int]("nghttp2_version")
-        if not version(Int32(0x014500)):
-            raise Error("ERR_HTTP2_SESSION_ERROR: libnghttp2 1.69 or later is required")
-        var release = self.lib.get_symbol[NoneType]("nghttp2_session_del")
-        if not release:
-            raise Error("ERR_HTTP2_SESSION_ERROR: Missing nghttp2_session_del")
-        var address = release.value()
-        # The resolved destructor has the nghttp2 session deletion signature.
-        self.free = Pointer(to=address).unsafe_bitcast[_Free]()[]
+        self.lib = service["http2"](load)
         self.ctx = ArcPointer(Context(limit))
-        self.session = _start(self.lib, self.ctx, server, maximum)
+        self.session = _start(self.lib[], self.ctx, server, maximum)
 
     def __deinit__(deinit self):
         self._release()
 
     def _release(self):
-        self.free(self.session)
+        self.lib[].free(self.session)
 
 
 @fieldwise_init
@@ -92,7 +79,7 @@ def nativeSession(server: Bool, maximum: UInt32, limit: UInt32) raises -> Native
 
 def nativeSubmit(session: NativeSession, settings: Span[UInt32, _]) raises:
     ref engine = session.refcounted[]
-    var submit = engine.lib.get_function[Int32]("nghttp2_submit_settings")
+    var submit = engine.lib[].nghttp2_submit_settings
     # A settings entry is the four-byte identifier followed by a uint32 value.
     if len(settings) % 2:
         raise Error("ERR_HTTP2_SESSION_ERROR: Incomplete settings record")
@@ -102,8 +89,7 @@ def nativeSubmit(session: NativeSession, settings: Span[UInt32, _]) raises:
 
 def nativeSettings(session: NativeSession, peer: Bool) raises -> List[UInt32]:
     ref engine = session.refcounted[]
-    var name = String("nghttp2_session_get_remote_settings" if peer else "nghttp2_session_get_local_settings")
-    var get = engine.lib.get_function[UInt32](name)
+    var get = engine.lib[].nghttp2_session_get_remote_settings if peer else engine.lib[].nghttp2_session_get_local_settings
     var result = List[UInt32](capacity=6)
     for i in range(1, 7):
         result.append(get(engine.session, Int32(i)))
@@ -112,7 +98,7 @@ def nativeSettings(session: NativeSession, peer: Bool) raises -> List[UInt32]:
 
 def nativeFeed(session: NativeSession, bytes: Span[UInt8, _]) raises:
     ref engine = session.refcounted[]
-    var recv = engine.lib.get_function[Int]("nghttp2_session_mem_recv2")
+    var recv = engine.lib[].nghttp2_session_mem_recv2
     var offset = 0
     while offset < len(bytes):
         # nghttp2 receives the offset into live storage with the remaining length.
@@ -122,14 +108,14 @@ def nativeFeed(session: NativeSession, bytes: Span[UInt8, _]) raises:
         offset += accepted
     ref ctx = engine.ctx[]
     if ctx.received:
-        var credit = engine.lib.get_function[Int32]("nghttp2_session_consume_connection")
+        var credit = engine.lib[].nghttp2_session_consume_connection
         _check(credit(engine.session, ctx.received))
         ctx.received = 0
 
 
 def nativeOutput(session: NativeSession) raises -> List[UInt8]:
     ref engine = session.refcounted[]
-    var send = engine.lib.get_function[Int]("nghttp2_session_mem_send2")
+    var send = engine.lib[].nghttp2_session_mem_send2
     var output = List[UInt8]()
     while len(output) < 65536:
         var address = 0
@@ -206,7 +192,7 @@ def nativeHeaders(
             Int(name.as_bytes().unsafe_ptr()), Int(value.as_bytes().unsafe_ptr()),
             len(name.as_bytes()), len(value.as_bytes()), 0
         ))
-    var submit = engine.lib.get_function[Int32]("nghttp2_submit_headers")
+    var submit = engine.lib[].nghttp2_submit_headers
     var status: Int32
     if exclusive:
         var priority = _Priority(0, 16, 1)
@@ -219,7 +205,7 @@ def nativeHeaders(
 
 def nativeData(session: NativeSession, stream: UInt32, var bytes: List[UInt8], ending: Bool) raises:
     ref engine = session.refcounted[]
-    var submit = engine.lib.get_function[Int32]("nghttp2_submit_data2")
+    var submit = engine.lib[].nghttp2_submit_data2
     ref bodies = engine.ctx[].bodies
     var key = Int32(stream)
     if key in bodies:
@@ -231,13 +217,13 @@ def nativeData(session: NativeSession, stream: UInt32, var bytes: List[UInt8], e
 
 def nativeConsume(session: NativeSession, stream: UInt32, count: UInt32) raises:
     ref engine = session.refcounted[]
-    var consume = engine.lib.get_function[Int32]("nghttp2_session_consume_stream")
+    var consume = engine.lib[].nghttp2_session_consume_stream
     _check(consume(engine.session, Int32(stream), Int(count)))
 
 
 def nativeReset(session: NativeSession, stream: UInt32, code: UInt32) raises:
     ref engine = session.refcounted[]
-    var reset = engine.lib.get_function[Int32]("nghttp2_submit_rst_stream")
+    var reset = engine.lib[].nghttp2_submit_rst_stream
     _check(reset(engine.session, UInt8(0), Int32(stream), code))
 
 
@@ -245,13 +231,13 @@ def nativePing(session: NativeSession, bytes: Span[UInt8, _]) raises:
     ref engine = session.refcounted[]
     if len(bytes) != 8:
         raise Error("ERR_HTTP2_PING_LENGTH: A ping payload must be eight bytes")
-    var ping = engine.lib.get_function[Int32]("nghttp2_submit_ping")
+    var ping = engine.lib[].nghttp2_submit_ping
     # nghttp2_submit_ping needs the address of bytes for the call.
     _check(ping(engine.session, UInt8(0), bytes.unsafe_ptr()))
 
 
 def nativeGoaway(session: NativeSession) raises:
     ref engine = session.refcounted[]
-    var last = engine.lib.get_function[Int32]("nghttp2_session_get_last_proc_stream_id")
-    var close = engine.lib.get_function[Int32]("nghttp2_submit_goaway")
+    var last = engine.lib[].nghttp2_session_get_last_proc_stream_id
+    var close = engine.lib[].nghttp2_submit_goaway
     _check(close(engine.session, UInt8(0), last(engine.session), UInt32(0), Int(0), Int(0)))

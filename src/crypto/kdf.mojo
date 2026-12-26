@@ -1,7 +1,25 @@
 from std.ffi import OwnedDLHandle
-from ..system.openssl import OpenSSL, DigestNames, clear_errors
+from ..system.openssl import OpenSSL, digests, clear_errors
 from .algorithms import digest_type
 from .derivation import Derivation
+from ..system.loader import service as once
+from ..system.openssl import Function, crypto_handle
+
+
+struct _API(Movable):
+    var EVP_PBE_scrypt: Function[Int32]
+    var OPENSSL_cleanse: Function[NoneType]
+    var EVP_MD_get_flags: Function[UInt64]
+
+    def __init__(out self) raises:
+        ref crypto = crypto_handle()[]
+        self.EVP_PBE_scrypt = crypto.get_function[Int32]("EVP_PBE_scrypt")
+        self.OPENSSL_cleanse = crypto.get_function[NoneType]("OPENSSL_cleanse")
+        self.EVP_MD_get_flags = crypto.get_function[UInt64]("EVP_MD_get_flags")
+
+
+def _load_api() raises -> _API:
+    return _API()
 
 
 @fieldwise_init
@@ -14,7 +32,8 @@ struct Scrypt(Movable):
     def derive(
         self, lib: OwnedDLHandle, password: Span[UInt8, _], salt: Span[UInt8, _], mut output: List[UInt8]
     ) raises:
-        var call = lib.get_function[Int32]("EVP_PBE_scrypt")
+        ref api = once["crypto_kdf"](_load_api)[]
+        var call = api.EVP_PBE_scrypt
         var n = UInt64(self.n.value()) if self.n else UInt64(16384)
         var r = UInt64(self.r.value()) if self.r else UInt64(8)
         var p = UInt64(self.p.value()) if self.p else UInt64(1)
@@ -48,11 +67,12 @@ struct Settings(Movable):
         return Self(length, "", None, cost^)
 
     def result(self, data: Span[UInt8, _], salt: Span[UInt8, _], info: Span[UInt8, _]) raises -> List[UInt8]:
+        ref api = once["crypto_kdf"](_load_api)[]
         if Bool(self.iterations) and self.length > 2147483647:
             raise Error("ERR_OUT_OF_RANGE: PBKDF2 result does not fit an int")
         var owner = OpenSSL()
         ref lib = owner.crypto()
-        var wipe = lib.get_function[NoneType]("OPENSSL_cleanse")
+        var wipe = api.OPENSSL_cleanse
         var result = List[UInt8](length=Int(self.length), fill=0)
         try:
             if self.cost:
@@ -69,8 +89,9 @@ struct Settings(Movable):
         self, lib: OwnedDLHandle, data: Span[UInt8, _], salt: Span[UInt8, _],
         info: Span[UInt8, _], mut result: List[UInt8]
     ) raises:
-        var md = digest_type(lib, DigestNames(lib), self.digest)
-        var flags = lib.get_function[UInt64]("EVP_MD_get_flags")
+        ref api = once["crypto_kdf"](_load_api)[]
+        var md = digest_type(lib, digests()[].names, self.digest)
+        var flags = api.EVP_MD_get_flags
         if flags(md) & 2:
             raise Error("ERR_OSSL_XOF_DIGESTS_NOT_ALLOWED: Variable length digest")
         if max(len(data), len(salt)) > 2147483647:

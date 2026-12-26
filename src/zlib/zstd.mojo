@@ -1,6 +1,6 @@
 from ..system.libraries import ZSTD
 from std.ffi import OwnedDLHandle, RTLD
-from std.os import abort
+from ..system.loader import service
 from ..text.cstring import copied
 from ..streams.input import CodecInput
 
@@ -12,8 +12,52 @@ struct ZstdBuffer(Movable):
     var pos: Int
 
 
+def _open() raises -> OwnedDLHandle:
+    var owner: OwnedDLHandle
+    try:
+        owner = OwnedDLHandle(ZSTD, RTLD.NOW | RTLD.NODELETE)
+    except:
+        raise Error(String("Zstd requires ", ZSTD))
+    return owner^
+
+
+def _handle() raises -> ref[ImmUntrackedOrigin] OwnedDLHandle:
+    return service["zstd_handle"](_open)[]
+
+
+comptime _Call[R: TrivialRegisterPassable] = type_of(_handle().get_function[R](""))
+
+
+struct _Calls(Movable):
+    var ZSTD_createDCtx: _Call[Int]
+    var ZSTD_createCCtx: _Call[Int]
+    var ZSTD_freeDCtx: _Call[Int]
+    var ZSTD_freeCCtx: _Call[Int]
+    var ZSTD_CCtx_setParameter: _Call[Int]
+    var ZSTD_isError: _Call[Int32]
+    var ZSTD_getErrorName: _Call[Int]
+    var ZSTD_decompressStream: _Call[Int]
+    var ZSTD_compressStream2: _Call[Int]
+
+    def __init__(out self) raises:
+        ref lib = _handle()
+        self.ZSTD_createDCtx = lib.get_function[Int]("ZSTD_createDCtx")
+        self.ZSTD_createCCtx = lib.get_function[Int]("ZSTD_createCCtx")
+        self.ZSTD_freeDCtx = lib.get_function[Int]("ZSTD_freeDCtx")
+        self.ZSTD_freeCCtx = lib.get_function[Int]("ZSTD_freeCCtx")
+        self.ZSTD_CCtx_setParameter = lib.get_function[Int]("ZSTD_CCtx_setParameter")
+        self.ZSTD_isError = lib.get_function[Int32]("ZSTD_isError")
+        self.ZSTD_getErrorName = lib.get_function[Int]("ZSTD_getErrorName")
+        self.ZSTD_decompressStream = lib.get_function[Int]("ZSTD_decompressStream")
+        self.ZSTD_compressStream2 = lib.get_function[Int]("ZSTD_compressStream2")
+
+
+def _load() raises -> _Calls:
+    return _Calls()
+
+
 struct ZstdCodec(Movable):
-    var library: OwnedDLHandle
+    var calls: Pointer[_Calls, ImmUntrackedOrigin]
     var state: Int
     var chunk: Int
     var input: CodecInput
@@ -26,30 +70,19 @@ struct ZstdCodec(Movable):
     def __init__(out self, decompress: Bool, level: Optional[Int32], chunkSize: UInt32) raises:
         if chunkSize == 0:
             raise Error("Invalid Zstd chunk size")
-        var owner: OwnedDLHandle
-        try:
-            owner = OwnedDLHandle(ZSTD, RTLD.NOW | RTLD.NODELETE)
-        except:
-            raise Error(String("Zstd requires ", ZSTD))
-        _ = owner.get_function[Int32]("ZSTD_isError")
-        _ = owner.get_function[Int]("ZSTD_getErrorName")
+        var calls = service["zstd"](_load)
         var state: Int
         if decompress:
-            _ = owner.get_function[Int]("ZSTD_freeDCtx")
-            _ = owner.get_function[Int]("ZSTD_decompressStream")
-            var create = owner.get_function[Int]("ZSTD_createDCtx")
+            var create = calls[].ZSTD_createDCtx
             state = create()
             if not state:
                 raise Error("Cannot allocate Zstd decoder")
         else:
-            _ = owner.get_function[Int]("ZSTD_freeCCtx")
-            _ = owner.get_function[Int]("ZSTD_compressStream2")
-            _ = owner.get_function[Int]("ZSTD_CCtx_setParameter")
-            var create = owner.get_function[Int]("ZSTD_createCCtx")
+            var create = calls[].ZSTD_createCCtx
             state = create()
             if not state:
                 raise Error("Cannot allocate Zstd encoder")
-        self.library = owner^
+        self.calls = calls
         self.state = state
         self.chunk = Int(chunkSize)
         self.input = CodecInput()
@@ -60,40 +93,34 @@ struct ZstdCodec(Movable):
             self._configure(level)
 
     def __deinit__(deinit self):
-        try:
-            self._close()
-        except:
-            abort()
-
-    def _close(self) raises:
         if not self.state:
             return
         if self.decompress:
-            var release = self.library.get_function[Int]("ZSTD_freeDCtx")
+            var release = self.calls[].ZSTD_freeDCtx
             _ = release(self.state)
         else:
-            var release = self.library.get_function[Int]("ZSTD_freeCCtx")
+            var release = self.calls[].ZSTD_freeCCtx
             _ = release(self.state)
 
     def _configure(mut self, level: Optional[Int32]) raises:
         if not level:
             return
-        var set_parameter = self.library.get_function[Int]("ZSTD_CCtx_setParameter")
+        var set_parameter = self.calls[].ZSTD_CCtx_setParameter
         var result = set_parameter(self.state, Int32(100), level.value())
         if not self._is_error(result):
             return
         var message = self._error(result)
-        var release = self.library.get_function[Int]("ZSTD_freeCCtx")
+        var release = self.calls[].ZSTD_freeCCtx
         _ = release(self.state)
         self.state = 0
         raise Error(message)
 
     def _is_error(self, code: Int) raises -> Bool:
-        var is_error = self.library.get_function[Int32]("ZSTD_isError")
+        var is_error = self.calls[].ZSTD_isError
         return is_error(code) != 0
 
     def _error(self, code: Int) raises -> String:
-        var get_name = self.library.get_function[Int]("ZSTD_getErrorName")
+        var get_name = self.calls[].ZSTD_getErrorName
         var address = get_name(code)
         return String("ZSTD_error: ", copied(address))
 
@@ -128,10 +155,10 @@ struct ZstdCodec(Movable):
             var outgoing = ZstdBuffer(Int(buffer.unsafe_ptr()), self.chunk, 0)
             var result: Int
             if self.decompress:
-                var read = self.library.get_function[Int]("ZSTD_decompressStream")
+                var read = self.calls[].ZSTD_decompressStream
                 result = read(self.state, Pointer(to=outgoing), Pointer(to=incoming))
             else:
-                var write = self.library.get_function[Int]("ZSTD_compressStream2")
+                var write = self.calls[].ZSTD_compressStream2
                 var directive = Int32(2 if input.final else 0)
                 result = write(self.state, Pointer(to=outgoing), Pointer(to=incoming), directive)
             if self._is_error(result):
