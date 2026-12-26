@@ -1,5 +1,5 @@
 import { createServer as createPeer, Socket } from "node:net";
-import { connect, createServer, ServerHttp2Stream } from "node:http2";
+import { connect, createServer, ServerHttp2Session, ServerHttp2Stream } from "node:http2";
 import { Headers } from "node:http";
 import { EventEmitter, once } from "node:events";
 import { stdout } from "node:process";
@@ -74,5 +74,20 @@ export async function main(): Task<void> {
     listener.close();
     await server.close();
     await move(closed);
+    // Return without another suspension after destroying the active client.
+    const signal = new Shared<EventEmitter<boolean>>(new EventEmitter<boolean>());
+    const done = once(signal.value, "destroyed");
+    const post = copy(signal);
+    const peer = createServer(move(async (session: owned<ServerHttp2Session>): Task<void> => {
+        const complete = copy(post);
+        await session.ping();
+        session.destroy();
+        complete.value.emit("destroyed", true);
+    }));
+    const bound = await peer.listen(0, "127.0.0.1");
+    const client = await connect(`http://127.0.0.1:${bound.port}`);
+    await move(done);
+    await peer.close();
+    client.destroy();
     stdout().write("http2 drop ok\n");
 }
