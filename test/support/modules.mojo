@@ -71,7 +71,7 @@ def check_web(mut loop: rt_loop.Loop) raises:
     _ = web_system_clock.monotonic_ns()
     _ = web_date.nativeNow()
     _ = web_text_clock.utc_text(0)
-    _ = web_fetch_blob.storeBytes("a".as_bytes(), "")
+    _ = web_fetch_blob.storeBytes(List[UInt8](length=1, fill=97), "")
     var services = web_intl_icu.Services()
     var common = web_intl_icu.common(services)
     _ = web_math.nativeAbs(-2.0)
