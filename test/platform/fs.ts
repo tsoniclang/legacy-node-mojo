@@ -1,9 +1,12 @@
 import { execFile, execFileSync } from "node:child_process";
 import { open } from "node:fs/promises";
 import { createReadStream, createWriteStream, WriteStreamOptions, readdirSync, StreamOptions, StatOptions, cpSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { stdout } from "node:process";
+import { platform, stdout } from "node:process";
 
 function openDescriptors(path: string): uint32 {
+    // Darwin lists open descriptors without link targets. The listing itself
+    // contributes one descriptor to both the baseline and each later count.
+    if (platform() === "darwin") return readdirSync("/dev/fd").count;
     let count: uint32 = 0;
     for (const entry of readdirSync("/proc/self/fd")) {
         try {
@@ -20,6 +23,7 @@ async function pipeEOF(path: owned<string>, automatic: boolean, positioned: bool
     options.autoClose = automatic;
     if (positioned) options.start = 0;
     const action = positioned ? ": >\"$1\"" : "printf x >\"$1\"";
+    const before = openDescriptors(path);
     const writer = execFile("/bin/sh", ["-c", move(action), "sh", copy(path)]);
     const stream = createReadStream(path, options);
     try {
@@ -31,37 +35,38 @@ async function pipeEOF(path: owned<string>, automatic: boolean, positioned: bool
             if (data === null || data.count !== 1 || data[0] !== 120) throw new Error("pipe data");
             if (await stream.read() !== null) throw new Error("expected EOF");
         }
+        const done = await move(writer);
+        if ((done.exitCode ?? -1) !== 0) throw new Error("pipe writer failed");
         const count = openDescriptors(path);
-        if (automatic ? count !== 0 : count !== 1) throw new Error("descriptor count for " + path);
+        if (count !== (automatic ? before : before + 1)) throw new Error("descriptor count for " + path);
     } finally { stream.close(); }
-    if (openDescriptors(path) !== 0) throw new Error("descriptor after close of " + path);
-    const done = await move(writer);
-    if ((done.exitCode ?? -1) !== 0) throw new Error("pipe writer failed");
+    if (openDescriptors(path) !== before) throw new Error("descriptor after close of " + path);
 }
 
 async function brokenPipe(path: owned<string>, automatic: boolean): Task<void> {
     let options = new WriteStreamOptions();
     options.autoClose = automatic;
+    const before = openDescriptors(path);
     const input = createReadStream(path);
     const output = createWriteStream(path, options);
     try {
         await output.write("a");
         const data = await input.read();
         if (data === null || data.count !== 1 || data[0] !== 97) throw new Error("pipe input");
-        if (openDescriptors(path) !== 2) throw new Error("shared descriptor");
+        if (openDescriptors(path) !== before + 2) throw new Error("shared descriptor");
         input.close();
         input.close();
-        if (openDescriptors(path) !== 1) throw new Error("reader closed writer");
+        if (openDescriptors(path) !== before + 1) throw new Error("reader closed writer");
         try { await output.write("b"); throw new Error("write after reader closed"); }
         catch (error) { if (!error.message.startsWith("EPIPE:")) throw move(error); }
         const count = openDescriptors(path);
-        if (automatic ? count !== 0 : count !== 1) throw new Error("writer after failure");
+        if (count !== (automatic ? before : before + 1)) throw new Error("writer after failure");
     } finally {
         input.close();
         output.close();
         output.close();
     }
-    if (openDescriptors(path) !== 0) throw new Error("writer after close");
+    if (openDescriptors(path) !== before) throw new Error("writer after close");
 }
 
 export async function main(): Task<void> {
