@@ -10,6 +10,10 @@ It implements the same 2,560 exports and members as the declared
 [platform differences](https://github.com/tsoniclang/node-mojo/blob/main/docs/differences.md) for limits on particular
 operations. A compiled program runs without Node.js.
 
+Keep the `node:path` import when switching targets. Install the
+[matching package for JavaScript, Mojo, C# or Rust](https://github.com/tsoniclang/tsonic/blob/main/docs/handbook/modules/packages.md#match-the-import-to-the-package)
+for Tsonic 0.3.0.
+
 ## Install and run a program
 
 On Apple silicon use native arm64 Pixi, install the Xcode Command Line Tools and set `platforms = ["osx-arm64"]` in place of the Linux line below. Build with Mojo 1.3.0. Native programs can run from macOS 11 if their linked libraries support it.
