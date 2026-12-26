@@ -38,7 +38,7 @@ struct DigestState(Movable):
         var ctx = self.active()
         ref lib = self.calls[].library
         var add = self.calls[].update
-        require_success(lib, add(ctx, data.unsafe_ptr().unsafe_origin_cast[ImmUnsafeAnyOrigin](), len(data)), "Digest update")
+        require_success(lib, add(ctx, data.unsafe_ptr(), len(data)), "Digest update")
 
 
 struct Hash(Movable):
@@ -70,7 +70,7 @@ struct Hash(Movable):
             var finish = self.digest.calls[].finish
             var output = List[UInt8](unsafe_uninit_length=64)
             var size = UInt32(0)
-            require_success(lib, finish(ctx, output.unsafe_ptr().unsafe_origin_cast[MutUnsafeAnyOrigin](), Pointer(to=size).unsafe_origin_cast[MutUnsafeAnyOrigin]()), "Digest final")
+            require_success(lib, finish(ctx, output.unsafe_ptr(), Pointer(to=size)), "Digest final")
             output.shrink(Int(size))
             return output^
         finally:
@@ -78,7 +78,7 @@ struct Hash(Movable):
 
 
 def create_mac(calls: DigestCalls, name: ImmSpan[UInt8, _]) raises -> Int:
-    var mac = calls.mac_fetch(0, name.unsafe_ptr().unsafe_origin_cast[ImmUnsafeAnyOrigin](), 0)
+    var mac = calls.mac_fetch(0, name.unsafe_ptr(), 0)
     _ = require_pointer(calls.library, mac, "HMAC provider")
     try:
         return require_pointer(calls.library, calls.mac_create(mac), "HMAC context")
@@ -95,10 +95,10 @@ def start_mac(
         Parameter(Int(label.unsafe_ptr()), 4, Int(name.unsafe_ptr()), UInt(len(name) - 1), ~UInt(0)),
         Parameter(0, 0, 0, 0, 0),
     ]
-    var data = label.unsafe_ptr().unsafe_origin_cast[ImmUnsafeAnyOrigin]()
+    var data: Pointer[UInt8, ImmUnsafeAnyOrigin] = label.unsafe_ptr()
     if len(key):
-        data = key.unsafe_ptr().unsafe_origin_cast[ImmUnsafeAnyOrigin]()
-    var status = calls.mac_init(context, data, len(key), params.unsafe_ptr().unsafe_origin_cast[MutUnsafeAnyOrigin]())
+        data = key.unsafe_ptr()
+    var status = calls.mac_init(context, data, len(key), params.unsafe_ptr())
     require_success(calls.library, status, "HMAC initialization")
 
 
@@ -130,7 +130,7 @@ struct Hmac(Movable):
     def update(mut self, data: ImmSpan[UInt8, _]) raises:
         if not self.context:
             raise Error("ERR_CRYPTO_HASH_FINALIZED: Digest already called")
-        var status = self.calls[].mac_update(self.context, data.unsafe_ptr().unsafe_origin_cast[ImmUnsafeAnyOrigin](), len(data))
+        var status = self.calls[].mac_update(self.context, data.unsafe_ptr(), len(data))
         require_success(self.calls[].library, status, "HMAC update")
 
     def finish(mut self) raises -> List[UInt8]:
@@ -139,7 +139,7 @@ struct Hmac(Movable):
         try:
             var output = List[UInt8](unsafe_uninit_length=64)
             var size = UInt(0)
-            var status = self.calls[].mac_final(self.context, output.unsafe_ptr().unsafe_origin_cast[MutUnsafeAnyOrigin](), Pointer(to=size).unsafe_origin_cast[MutUnsafeAnyOrigin](), 64)
+            var status = self.calls[].mac_final(self.context, output.unsafe_ptr(), Pointer(to=size), 64)
             require_success(self.calls[].library, status, "HMAC final")
             output.shrink(Int(size))
             return output^
