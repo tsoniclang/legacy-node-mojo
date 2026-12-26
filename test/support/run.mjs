@@ -34,7 +34,7 @@ for (const file of readdirSync(runtime)) {
 }
 const mac = process.platform === "darwin";
 const target = process.env.TSONIC_MOJO_ROOT ?? resolve(dirname(driver), "../..");
-const { memoryCheck } = await import(join(target, "test/support/build.mjs"));
+const { memoryCheck, threadCheck } = await import(join(target, "test/support/build.mjs"));
 const memory = memoryCheck();
 function limits(seconds) {
     if (mac) {
@@ -79,7 +79,7 @@ async function check(name, mode) {
 }
 
 const optimized = { name: "optimized", flags: ["-O3"] };
-const thread = { name: "thread", flags: ["-O1", "--sanitize", "thread"] };
+const thread = process.platform === "linux" ? threadCheck() : { name: "thread", flags: ["-O1", "--sanitize", "thread"] };
 function builds(name) {
     const modes = [optimized];
     if (!memory.leaks && (name === "stream" || name === "callback")) modes.push(memory);

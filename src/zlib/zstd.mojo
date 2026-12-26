@@ -1,6 +1,6 @@
 from ..system.libraries import ZSTD
-from std.ffi import OwnedDLHandle, RTLD
-from ..system.loader import service
+from std.ffi import OwnedDLHandle
+from ..system.loader import open_library, service
 from ..text.cstring import copied
 from ..streams.input import CodecInput
 
@@ -15,7 +15,7 @@ struct ZstdBuffer(Movable):
 def _open() raises -> OwnedDLHandle:
     var owner: OwnedDLHandle
     try:
-        owner = OwnedDLHandle(ZSTD, RTLD.NOW | RTLD.NODELETE)
+        owner = open_library(ZSTD)
     except:
         raise Error(String("Zstd requires ", ZSTD))
     return owner^

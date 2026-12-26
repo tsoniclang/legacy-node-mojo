@@ -1,6 +1,6 @@
 import tsonic_native.node_mojo.http2.engine as engine
 from tsonic_native.node_mojo.system.libraries import CARES, NGHTTP2
-from std.ffi import OwnedDLHandle, RTLD
+from tsonic_native.node_mojo.system.loader import open_library
 comptime Raw = Pointer[NoneType, MutUnsafeUntrackedOrigin]
 
 def got(ctx: Raw, status: Int32, timeouts: Int32, host: Int) abi(.c):
@@ -19,7 +19,7 @@ def send(session: Raw, data: Raw, length: Int, flags: Int32, ctx: Raw) abi(.c) -
         return -902
 
 def dns() raises:
-    var lib = OwnedDLHandle(CARES, RTLD.NOW | RTLD.NODELETE)
+    var lib = open_library(CARES)
     var init = lib.get_function[Int32]("ares_library_init")
     var make = lib.get_function[Int32]("ares_init")
     var query = lib.get_function[NoneType]("ares_gethostbyname")
@@ -38,7 +38,7 @@ def dns() raises:
     if status != 1: raise Error("bad DNS callback")
 
 def h2(start: Int) raises:
-    var lib = OwnedDLHandle(NGHTTP2, RTLD.NOW | RTLD.NODELETE)
+    var lib = open_library(NGHTTP2)
     var init = lib.get_function[Int32]("nghttp2_session_callbacks_new")
     var store = lib.get_function[NoneType]("nghttp2_session_callbacks_set_send_callback2")
     var make = lib.get_function[Int32]("nghttp2_session_client_new")

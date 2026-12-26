@@ -1,13 +1,13 @@
 from ..system.libraries import BROTLIENC
-from std.ffi import OwnedDLHandle, RTLD
-from ..system.loader import service
+from std.ffi import OwnedDLHandle
+from ..system.loader import open_library, service
 from ..streams.input import CodecInput
 
 
 def _open() raises -> OwnedDLHandle:
     var owner: OwnedDLHandle
     try:
-        owner = OwnedDLHandle(BROTLIENC, RTLD.NOW | RTLD.NODELETE)
+        owner = open_library(BROTLIENC)
     except:
         raise Error(String("Brotli compression requires ", BROTLIENC))
     return owner^

@@ -1,4 +1,4 @@
-from std.ffi import OwnedDLHandle, RTLD
+from std.ffi import OwnedDLHandle
 from std.memory import ArcPointer
 from tsonic_runtime.task import Signal
 from ..network.address import NativeAddress, addressFamily, numericAddress
@@ -23,11 +23,11 @@ def check(status: Int32) raises:
 
 comptime _Free = def(Int) thin abi(.c)
 comptime _Copy = def(Int) thin abi(.c) -> Int
-from ..system.loader import service
+from ..system.loader import open_library, service
 
 
 def _open_library() raises -> OwnedDLHandle:
-    return OwnedDLHandle(CARES, RTLD.NOW | RTLD.NODELETE)
+    return open_library(CARES)
 
 
 comptime _Call[R: TrivialRegisterPassable] = type_of(service["ares_handle"](_open_library)[].get_function[R](""))

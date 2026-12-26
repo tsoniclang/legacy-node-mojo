@@ -1,14 +1,14 @@
 from std.collections import Deque
-from std.ffi import OwnedDLHandle, RTLD
+from std.ffi import OwnedDLHandle
 from std.memory import ArcPointer, unsafe_memcpy
 
 from ..system.libraries import NGHTTP2
-from ..system.loader import service
+from ..system.loader import open_library, service
 comptime _Free = def(Int) thin abi(.c)
 
 
 def _open_library() raises -> OwnedDLHandle:
-    return OwnedDLHandle(NGHTTP2, RTLD.NOW | RTLD.NODELETE)
+    return open_library(NGHTTP2)
 
 
 comptime _Call[R: TrivialRegisterPassable] = type_of(service["http2_handle"](_open_library)[].get_function[R](""))

@@ -1,7 +1,7 @@
 from .inotify import Watching
-from std.ffi import OwnedDLHandle, RTLD, external_call
+from std.ffi import OwnedDLHandle, external_call
 from std.memory import ArcPointer
-from ..system.loader import service
+from ..system.loader import open_library, service
 from tsonic_runtime.inbox import Lock
 from tsonic_runtime.kqueue import Event, add, change, clear, events, queue, trigger, user
 from ..system.descriptor import close_descriptor, open_path
@@ -57,11 +57,11 @@ def _barrier(context: Int) abi("C"):
 
 
 def _foundation() raises -> OwnedDLHandle:
-    return OwnedDLHandle("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD.NOW | RTLD.NODELETE)
+    return open_library("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 
 
 def _events() raises -> OwnedDLHandle:
-    return OwnedDLHandle("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD.NOW | RTLD.NODELETE)
+    return open_library("/System/Library/Frameworks/CoreServices.framework/CoreServices")
 
 
 comptime _Call[R: TrivialRegisterPassable] = type_of(service["foundation"](_foundation)[].get_function[R](""))
