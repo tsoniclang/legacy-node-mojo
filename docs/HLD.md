@@ -160,6 +160,8 @@ describe host services, I/O and network protocols respectively.
 
 ## 5. Resources and errors
 
+Use the native operation when it preserves the language result, source failure, ownership and cost. Keep any unchecked access at the individual operation. Name the invariant that makes it valid there. An external pointer does not extend the lifetime of its owner.
+
 - The operation that acquires a temporary descriptor, directory stream or
   allocation releases it once on every exit. An operation returning a handle
   transfers that responsibility to its documented owner. Shared process

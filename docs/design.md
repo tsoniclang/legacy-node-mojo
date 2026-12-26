@@ -102,6 +102,8 @@ below. An unused exception fails.
 
 ## 3. Native rules
 
+Pass a pointer to a live local directly to a synchronous native output parameter of the matching type. Pass the buffer extent in the unit required by the callee. Expose only the initialized prefix after checking the result. If a callback can outlive the call, keep its owner alive until the last callback. Never replace a checked length or a retained owner with an origin cast.
+
 Take portable Tsonic bodies unchanged through [the pinned form](HLD.md#2-shared-files).
 A native boundary translates only its platform operations. Keep state
 with its resource. Thread-local native state is a Defaultable value
