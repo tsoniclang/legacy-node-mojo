@@ -70,6 +70,7 @@ def memoryNumbers() raises -> Array[Int64, 5]:
     var rss = Int64(pages * pageSize)
     var info = Array[UInt64, 10](fill=0)
     # Linux x86-64 returns this 80-byte aggregate in a caller-supplied buffer.
+    # The process API needs the address of info for the call.
     external_call["mallinfo2", NoneType](info.unsafe_ptr())
     if info[4] > _MAX_INT64 or info[0] > _MAX_UINT64 - info[4] or info[7] > _MAX_UINT64 - info[4]:
         raise Error("ERR_OUT_OF_RANGE: The heap size is out of range")
@@ -106,6 +107,7 @@ def readMask() raises -> UInt32:
 
 def setName(text: String) raises:
     var bytes = terminated(text)
+    # prctl needs the address of bytes for the call.
     if external_call["prctl", Int32, num_fixed_args=1](Int32(15), bytes.unsafe_ptr(), Int(0), Int(0), Int(0)):
         var code = errno()
         raise failure("prctl", code)

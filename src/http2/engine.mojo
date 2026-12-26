@@ -58,6 +58,7 @@ struct Engine(Movable):
         if not release:
             raise Error("ERR_HTTP2_SESSION_ERROR: Missing nghttp2_session_del")
         var address = release.value()
+        # The resolved destructor has the nghttp2 session deletion signature.
         self.free = Pointer(to=address).unsafe_bitcast[_Free]()[]
         self.ctx = ArcPointer(Context(limit))
         self.session = _start(self.lib, self.ctx, server, maximum)
@@ -95,6 +96,7 @@ def nativeSubmit(session: NativeSession, settings: Span[UInt32, _]) raises:
     # A settings entry is the four-byte identifier followed by a uint32 value.
     if len(settings) % 2:
         raise Error("ERR_HTTP2_SESSION_ERROR: Incomplete settings record")
+    # nghttp2_submit_settings needs the address of settings for the call.
     _check(submit(engine.session, UInt8(0), settings.unsafe_ptr(), len(settings) // 2))
 
 
@@ -113,6 +115,7 @@ def nativeFeed(session: NativeSession, bytes: Span[UInt8, _]) raises:
     var recv = engine.lib.get_function[Int]("nghttp2_session_mem_recv2")
     var offset = 0
     while offset < len(bytes):
+        # nghttp2 receives the offset into live storage with the remaining length.
         var accepted = recv(engine.session, bytes.unsafe_ptr().unsafe_offset(offset), len(bytes) - offset)
         if accepted <= 0:
             raise Error(String("ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 input (", accepted, ")"))
@@ -135,6 +138,7 @@ def nativeOutput(session: NativeSession) raises -> List[UInt8]:
             break
         if count < 0:
             raise Error(String("ERR_HTTP2_SESSION_ERROR: Invalid HTTP/2 output (", count, ")"))
+        # nghttp2 owns the output until the next send.
         var bytes = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=address)
         output.extend(Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=count))
     return output^
@@ -197,6 +201,7 @@ def nativeHeaders(
     for i in range(0, len(fields), 2):
         ref name = fields[i]
         ref value = fields[i + 1]
+        # The native calls borrow addresses from live storage (name, value, headers).
         headers.append(_NameValue(
             Int(name.as_bytes().unsafe_ptr()), Int(value.as_bytes().unsafe_ptr()),
             len(name.as_bytes()), len(value.as_bytes()), 0
@@ -241,6 +246,7 @@ def nativePing(session: NativeSession, bytes: Span[UInt8, _]) raises:
     if len(bytes) != 8:
         raise Error("ERR_HTTP2_PING_LENGTH: A ping payload must be eight bytes")
     var ping = engine.lib.get_function[Int32]("nghttp2_submit_ping")
+    # nghttp2_submit_ping needs the address of bytes for the call.
     _check(ping(engine.session, UInt8(0), bytes.unsafe_ptr()))
 
 

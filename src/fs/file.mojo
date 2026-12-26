@@ -48,6 +48,7 @@ def transfer(source: Int32, target: Int32, info: StatBuffer, path: String) raise
             return
     # What the call above did not take: other file systems, and files whose size is not known.
     var block = List[UInt8]()
+    # The filesystem call writes into reserved storage and only the filled bytes are read.
     block.resize(unsafe_uninit_length=65536)
     while True:
         var count = external_call["read", Int](source, block.unsafe_ptr(), len(block))

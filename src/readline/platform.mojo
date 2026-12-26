@@ -42,6 +42,7 @@ struct Reader(Movable):
             self.edit.escape = 0
             self.display += "\r\n"
         else:
+            # Line breaks split the input only at ASCII character boundaries.
             lines.append(String(unsafe_from_utf8=self.line))
             self.line.clear()
 
@@ -66,6 +67,7 @@ struct Reader(Movable):
                 self.line.extend(bytes[start:at])
                 self.complete(lines)
             else:
+                # Line breaks split the input only at ASCII character boundaries.
                 lines.append(String(unsafe_from_utf8=bytes[start:at]))
             at += 1
             if cr < at:

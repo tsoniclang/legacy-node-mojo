@@ -128,6 +128,7 @@ struct Plan(Movable):
         if self.channel >= 0:
             _checked(Platform.inherit(setup, self.channel))
         if self.directory:
+            # The native calls borrow addresses from live storage (setup, self.directory).
             _checked(external_call["posix_spawn_file_actions_addchdir_np", Int32](
                 setup.unsafe_ptr(), self.directory.unsafe_ptr()
             ))
@@ -149,6 +150,7 @@ struct Plan(Movable):
 def _settings(mut attrs: _Attributes, detached: Bool) raises:
     var empty = SignalSet(fill=0)
     var defaults = Platform.defaults()
+    # The native calls borrow addresses from live storage (attrs, defaults, empty).
     _checked(external_call["posix_spawnattr_setsigdefault", Int32](attrs.unsafe_ptr(), defaults.unsafe_ptr()))
     _checked(external_call["posix_spawnattr_setsigmask", Int32](attrs.unsafe_ptr(), empty.unsafe_ptr()))
     var flags = Platform.flags(detached)
@@ -158,6 +160,7 @@ def _settings(mut attrs: _Attributes, detached: Bool) raises:
 def _pointers(values: List[List[UInt8]]) -> List[Int]:
     var addresses = List[Int](capacity=len(values) + 1)
     for value in values:
+        # The argument strings stay alive until spawn consumes the address vector.
         addresses.append(Int(value.unsafe_ptr()))
     addresses.append(0)
     return addresses^
@@ -172,6 +175,7 @@ struct _Invocation(Movable):
     var child: Pipes
 
     def launch(self, program: String, path: String, directory: List[UInt8], mut pid: Int32) raises -> Int32:
+        # The native calls borrow addresses from live storage (self.env, directory, info).
         var envp = Int(self.env.unsafe_ptr()) if self.env else environment_address()
         if "/" in program:
             return self.at(program, envp, pid)
@@ -195,6 +199,7 @@ struct _Invocation(Movable):
 
     def at(self, name: String, envp: Int, mut pid: Int32) raises -> Int32:
         var path = terminated(name)
+        # The native calls borrow addresses from live storage (path, self.setup, self.attrs, self.arguments).
         return external_call["posix_spawn", Int32](
             Pointer(to=pid), path.unsafe_ptr(), self.setup.unsafe_ptr(), self.attrs.unsafe_ptr(),
             self.arguments.unsafe_ptr(), envp
@@ -205,6 +210,7 @@ def launch(plan: Plan, path: String, mut parent: Pipes, mut pid: Int32) raises -
     var env = _pointers(plan.environment.value()) if plan.environment else List[Int]()
     # Each dup2 action needs its source descriptor right through posix_spawn.
     var run = _Invocation(Actions(fill=0), _Attributes(fill=0), _pointers(plan.arguments), env^, Pipes())
+    # The native calls borrow addresses from live storage (run.setup, run.attrs).
     _checked(external_call["posix_spawn_file_actions_init", Int32](run.setup.unsafe_ptr()))
     try:
         plan.actions(run.setup, parent, run.child)

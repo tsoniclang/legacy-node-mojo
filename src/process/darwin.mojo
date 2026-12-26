@@ -9,6 +9,7 @@ def _usage() raises -> Array[UInt64, 12]:
     # RUSAGE_INFO_V0. The UUID occupies the first two words.
     var usage = Array[UInt64, 12](fill=0)
     var pid = external_call["getpid", Int32]()
+    # The process API needs the address of usage for the call.
     if external_call["proc_pid_rusage", Int32](pid, Int32(0), usage.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("proc_pid_rusage", code)
@@ -20,6 +21,7 @@ def threadTimes() raises -> Array[Int64, 2]:
     var thread = external_call["mach_thread_self", UInt32]()
     var data = Array[Int32, 10](fill=0)
     var count = UInt32(10)
+    # The process API needs the address of data for the call.
     var status = external_call["thread_info", Int32](thread, Int32(3), data.unsafe_ptr(), Pointer(to=count))
     release_port(task, thread)
     if status != 0 or count < 4:
@@ -38,6 +40,7 @@ def memoryNumbers() raises -> Array[Int64, 5]:
     var usage = _usage()
     var stats = Array[UInt64, 4](fill=0)
     # A null zone asks for totals across all malloc zones.
+    # malloc_zone_statistics needs the address of stats for the call.
     external_call["malloc_zone_statistics", NoneType](Int(0), stats.unsafe_ptr())
     var result = Array[Int64, 5](fill=0)
     if max(usage[8], max(stats[1], stats[3])) > UInt64(Int64.max):
@@ -51,6 +54,7 @@ def memoryNumbers() raises -> Array[Int64, 5]:
 def executablePath() raises -> String:
     var buffer = Array[UInt8, 4096](fill=0)
     var pid = external_call["getpid", Int32]()
+    # The process API needs the address of buffer for the call.
     if external_call["proc_pidpath", Int32](pid, buffer.unsafe_ptr(), UInt32(4096)) <= 0:
         var code = errno()
         raise failure("proc_pidpath", code)
@@ -64,6 +68,7 @@ def setName(text: String) raises:
         while end > 0 and (bytes[end] & 0xc0) == 0x80:
             end -= 1
         bytes[end] = 0
+    # pthread_setname_np needs the address of bytes for the call.
     var code = external_call["pthread_setname_np", Int32](bytes.unsafe_ptr())
     if code:
         raise failure("pthread_setname_np", code)

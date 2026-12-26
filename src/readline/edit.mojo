@@ -14,6 +14,7 @@ struct Columns(Movable):
         self.locale = 0
         if terminal:
             var name = String("C.UTF-8\0")
+            # newlocale needs the address of name for the call.
             self.locale = external_call["newlocale", Int](_LC_CTYPE_MASK, name.as_bytes().unsafe_ptr(), Int(0))
 
     def __deinit__(deinit self):
@@ -86,6 +87,7 @@ struct Edit(Movable):
             append_utf8(code, out)
         for i in range(len(self.right) - 1, -1, -1):
             append_utf8(self.right[i], out)
+        # The editor assembles complete UTF-8 characters.
         return String(unsafe_from_utf8=out)
 
     def render(self, prompt: String) -> String:

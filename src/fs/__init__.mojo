@@ -32,6 +32,7 @@ def file_stat(path: String, follow: Bool, required: Bool) raises -> Optional[Sta
     var info = StatBuffer(fill=0)
     var status: Int32
     if follow:
+        # The native calls borrow addresses from live storage (name, info).
         status = external_call["stat", Int32](name.unsafe_ptr(), info.unsafe_ptr())
     else:
         status = external_call["lstat", Int32](name.unsafe_ptr(), info.unsafe_ptr())
@@ -56,6 +57,7 @@ def snapshot(info: StatBuffer) -> Array[Int64, 4]:
 def pathExists(path: String) -> Bool:
     try:
         var name = terminated(path)
+        # access needs the address of name for the call.
         return external_call["access", Int32](name.unsafe_ptr(), Int32(0)) == 0
     except:
         # A text with U+0000 names no file.
@@ -99,6 +101,7 @@ def accessPath(path: String, mode: UInt32) raises:
     var name = terminated(path)
     if mode > UInt32(7):
         raise Error("ERR_OUT_OF_RANGE: The access mode must be between 0 and 7")
+    # access needs the address of name for the call.
     if external_call["access", Int32](name.unsafe_ptr(), Int32(mode)) != 0:
         var code = errno()
         raise path_failure("access", path, code)
@@ -106,6 +109,7 @@ def accessPath(path: String, mode: UInt32) raises:
 
 def changeMode(path: String, mode: UInt32) raises:
     var name = terminated(path)
+    # chmod needs the address of name for the call.
     if external_call["chmod", Int32](name.unsafe_ptr(), Int32(mode)) != 0:
         var code = errno()
         raise path_failure("chmod", path, code)
@@ -122,6 +126,7 @@ def changeOwner(path: String, uid: Int32, gid: Int32, follow: Bool) raises:
     var call: StaticString = "chown" if follow else "lchown"
     var status: Int32
     if follow:
+        # The filesystem call needs the address of name for the call.
         status = external_call["chown", Int32](name.unsafe_ptr(), user, group)
     else:
         status = external_call["lchown", Int32](name.unsafe_ptr(), user, group)
@@ -138,6 +143,7 @@ def changeTimes(path: String, atime: Float64, mtime: Float64, follow: Bool) rais
     var times = Array[Int64, 4](fill=0)
     var now = Array[Int64, 2](fill=0)
     if atime < 0 or mtime < 0:
+        # The native calls borrow addresses from live storage (now, name, times).
         if external_call["clock_gettime", Int32](Int32(0), now.unsafe_ptr()) != 0:
             var code = errno()
             raise failure("clock_gettime", code)
@@ -167,6 +173,7 @@ def changeTimes(path: String, atime: Float64, mtime: Float64, follow: Bool) rais
 def makeHardLink(path: String, destination: String) raises:
     var existing = terminated(path)
     var target = terminated(destination)
+    # The native calls borrow addresses from live storage (existing, target).
     if external_call["link", Int32](existing.unsafe_ptr(), target.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("link", path, destination, code)
@@ -177,6 +184,7 @@ def readLink(path: String) raises -> String:
     var size = 256
     var buffer = List[UInt8]()
     while True:
+        # The filesystem call writes into reserved storage and only the filled bytes are read.
         buffer.resize(unsafe_uninit_length=size)
         var count: Int
         while True:
@@ -194,6 +202,7 @@ def readLink(path: String) raises -> String:
 
 def removeFolder(path: String) raises:
     var name = terminated(path)
+    # rmdir needs the address of name for the call.
     if external_call["rmdir", Int32](name.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("rmdir", path, code)
@@ -201,6 +210,7 @@ def removeFolder(path: String) raises:
 
 def truncateFile(path: String, length: Int64) raises:
     var name = terminated(path)
+    # truncate needs the address of name for the call.
     if external_call["truncate", Int32](name.unsafe_ptr(), Int(length)) != 0:
         var code = errno()
         raise path_failure("truncate", path, code)
@@ -219,6 +229,7 @@ def directoryKinds(path: String, mut kinds: List[UInt8]) raises -> List[String]:
 
 def makeTemporary(prefix: String) raises -> String:
     var name = terminated(prefix + "XXXXXX")
+    # mkdtemp needs the address of name for the call.
     if external_call["mkdtemp", Int](name.unsafe_ptr()) == 0:
         var code = errno()
         raise path_failure("mkdtemp", prefix, code)
@@ -231,6 +242,7 @@ def listFolder(path: String) raises -> List[String]:
 
 def fullPath(path: String) raises -> String:
     var name = terminated(path)
+    # The filesystem call needs the address of name for the call.
     var address = external_call["realpath", Int](name.unsafe_ptr(), Int(0))
     if address == 0:
         var code = errno()
@@ -243,6 +255,7 @@ def fullPath(path: String) raises -> String:
 def renameEntry(source: String, target: String) raises:
     var old = terminated(source)
     var new = terminated(target)
+    # The native calls borrow addresses from live storage (old, new).
     if external_call["rename", Int32](old.unsafe_ptr(), new.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("rename", source, target, code)
@@ -251,6 +264,7 @@ def renameEntry(source: String, target: String) raises:
 def makeLink(target: String, path: String) raises:
     var content = terminated(target)
     var name = terminated(path)
+    # The native calls borrow addresses from live storage (content, name).
     if external_call["symlink", Int32](content.unsafe_ptr(), name.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("symlink", target, path, code)
@@ -258,6 +272,7 @@ def makeLink(target: String, path: String) raises:
 
 def removeFile(path: String) raises:
     var name = terminated(path)
+    # unlink needs the address of name for the call.
     if external_call["unlink", Int32](name.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("unlink", path, code)

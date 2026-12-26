@@ -8,6 +8,7 @@ def _text(address: Int, length: Int32) raises -> String:
         return ""
     if not address or length < 0:
         raise Error("ERR_TLS_CERTIFICATE: Invalid attribute")
+    # The certificate supplies the field address and length during decoding.
     var bytes = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=address)
     return String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=Int(length)))
 
@@ -29,6 +30,7 @@ def _quoted(text: String, alternative: Bool = False) -> String:
     result.append(34)
     if alternative and len(result) == text.byte_length() + 2:
         return text.copy()
+    # Escaping adds only ASCII around complete UTF-8 text.
     return String(unsafe_from_utf8=result)
 
 
@@ -58,6 +60,7 @@ def _key(lib: OwnedDLHandle, obj: Int) raises -> String:
     if needed <= 0 or needed == 2147483647:
         raise Error("ERR_TLS_CERTIFICATE: Missing attribute identifier")
     var result = List[UInt8](length=Int(needed) + 1, fill=0)
+    # OpenSSL needs the address of result for the call.
     if convert(result.unsafe_ptr(), needed + 1, obj, Int32(1)) != needed:
         raise Error("ERR_TLS_CERTIFICATE: Invalid attribute identifier")
     return String(from_utf8_lossy=Span(result)[:Int(needed)])
@@ -157,6 +160,7 @@ def _fingerprint(lib: OwnedDLHandle, cert: Int) raises -> String:
     var sha = lib.get_function[Int]("EVP_sha256")
     var data = Array[UInt8, 64](fill=0)
     var written = UInt32(0)
+    # OpenSSL needs the address of data for the call.
     if digest(cert, sha(), data.unsafe_ptr(), Pointer(to=written)) != 1 or written != 32:
         raise Error("ERR_TLS_CERTIFICATE: X509_digest")
     var digits = "0123456789ABCDEF".as_bytes()

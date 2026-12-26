@@ -38,6 +38,7 @@ struct DigestState(Movable):
         var ctx = self.active()
         ref lib = self.calls[].library
         var add = self.calls[].update
+        # OpenSSL needs the address of data for the call.
         require_success(lib, add(ctx, data.unsafe_ptr(), len(data)), "Digest update")
 
 
@@ -68,6 +69,7 @@ struct Hash(Movable):
         try:
             ref lib = self.digest.calls[].library
             var finish = self.digest.calls[].finish
+            # OpenSSL writes into reserved storage and only the filled bytes are read.
             var output = List[UInt8](unsafe_uninit_length=64)
             var size = UInt32(0)
             require_success(lib, finish(ctx, output.unsafe_ptr(), Pointer(to=size)), "Digest final")
@@ -78,6 +80,7 @@ struct Hash(Movable):
 
 
 def create_mac(calls: DigestCalls, name: ImmSpan[UInt8, _]) raises -> Int:
+    # OpenSSL needs the address of name for the call.
     var mac = calls.mac_fetch(0, name.unsafe_ptr(), 0)
     _ = require_pointer(calls.library, mac, "HMAC provider")
     try:
@@ -91,6 +94,7 @@ def start_mac(
 ) raises:
     comptime assert size_of[Parameter]() == 40
     # OSSL_PARAM_UTF8_STRING followed by OSSL_PARAM_END.
+    # The native calls borrow addresses from live storage (label, name, key, params).
     var params: Array[Parameter, 2] = [
         Parameter(Int(label.unsafe_ptr()), 4, Int(name.unsafe_ptr()), UInt(len(name) - 1), ~UInt(0)),
         Parameter(0, 0, 0, 0, 0),
@@ -130,6 +134,7 @@ struct Hmac(Movable):
     def update(mut self, data: ImmSpan[UInt8, _]) raises:
         if not self.context:
             raise Error("ERR_CRYPTO_HASH_FINALIZED: Digest already called")
+        # OpenSSL needs the address of data for the call.
         var status = self.calls[].mac_update(self.context, data.unsafe_ptr(), len(data))
         require_success(self.calls[].library, status, "HMAC update")
 
@@ -137,6 +142,7 @@ struct Hmac(Movable):
         if not self.context:
             return []
         try:
+            # OpenSSL writes into reserved storage and only the filled bytes are read.
             var output = List[UInt8](unsafe_uninit_length=64)
             var size = UInt(0)
             var status = self.calls[].mac_final(self.context, output.unsafe_ptr(), Pointer(to=size), 64)

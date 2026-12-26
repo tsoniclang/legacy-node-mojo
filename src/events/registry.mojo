@@ -41,6 +41,7 @@ struct Message(Movable):
 
 
 def status[F: Status](at: Address, mut loop: Loop, event: Message) raises Failure:
+    # Registration pairs each callback address with its concrete handler type.
     at.unsafe_bitcast[F]()[].invoke(loop, event.number)
 
 
@@ -48,6 +49,7 @@ def invoke[F: Notice](at: Address, mut loop: Loop, event: Message) raises Failur
     var code: Optional[Pointer[String, ImmUnsafeAnyOrigin]] = None
     var detail: Optional[Pointer[String, ImmUnsafeAnyOrigin]] = None
     if event.code:
+        # The event owns the optional code throughout dispatch.
         code = Pointer(to=event.code.value()).unsafe_origin_cast[ImmUnsafeAnyOrigin]()
     if event.detail:
         detail = Pointer(to=event.detail.value()).unsafe_origin_cast[ImmUnsafeAnyOrigin]()

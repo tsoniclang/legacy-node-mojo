@@ -16,6 +16,7 @@ struct Linux(Parent):
     def peer(fd: Int32) -> Int32:
         var values = Array[Int32, 3](fill=0)
         var length = UInt32(12)
+        # getsockopt needs the address of values for the call.
         if external_call["getsockopt", Int32](
             fd, Int32(1), Int32(17), values.unsafe_ptr(), Pointer(to=length)
         ) != 0 or length != 12:

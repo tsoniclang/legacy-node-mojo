@@ -195,6 +195,7 @@ def fill_random(to: Span[mut=True, UInt8, _]) raises:
 
 def randomList(count: UInt32) raises -> List[UInt8]:
     var result = List[UInt8]()
+    # The random source must fill every byte before returning.
     result.resize(unsafe_uninit_length=Int(count))
     fill_random(Span(result))
     return result^
@@ -210,6 +211,7 @@ def uuidText(mut state: CryptoState) raises -> String:
     bytes[6] = (bytes[6] & 0x0F) | 0x40
     bytes[8] = (bytes[8] & 0x3F) | 0x80
     var digits = "0123456789abcdef".as_bytes()
+    # The UUID digits and separators fill exactly 36 ASCII bytes.
     var result = String(unsafe_uninit_length=36)
     var to = result.unsafe_ptr_mut()
     comptime for i in range(16):
@@ -255,6 +257,7 @@ def nodeTimingSafeEqual(a: Span[UInt8, _], b: Span[UInt8, _]) raises -> Bool:
         raise Error("ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH: Inputs must have the same byte length")
     var library = OpenSSL()
     var compare = library.crypto().get_function[Int32]("CRYPTO_memcmp")
+    # The native calls borrow addresses from live storage (a, b).
     return compare(a.unsafe_ptr(), b.unsafe_ptr(), len(a)) == 0
 
 

@@ -28,6 +28,7 @@ struct MacOS(Spawn):
     @staticmethod
     def pipe() raises -> Array[Int32, 2]:
         var pair = Array[Int32, 2](fill=-1)
+        # pipe needs the address of pair for the call.
         if external_call["pipe", Int32](pair.unsafe_ptr()) < 0:
             var code = errno()
             raise failure("pipe", code)
@@ -42,6 +43,7 @@ struct MacOS(Spawn):
 
     @staticmethod
     def inherit(mut setup: Actions, fd: Int32) -> Int32:
+        # posix_spawn_file_actions_addinherit_np needs the address of setup for the call.
         return external_call["posix_spawn_file_actions_addinherit_np", Int32](setup.unsafe_ptr(), fd)
 
     @staticmethod

@@ -16,6 +16,7 @@ def _lookup(by_name: Bool, user: Bool, name: String, number: UInt32) raises -> T
     var buffer = List[UInt8]()
     var capacity = 1024
     while True:
+        # The account lookup stores its strings in the supplied scratch buffer.
         buffer.resize(unsafe_uninit_length=capacity)
         var code: Int32
         if not by_name:
@@ -69,6 +70,7 @@ def change_id(user: Bool, effective: Bool, number: UInt32) raises:
 
 
 def change_groups(groups: List[UInt32]) raises:
+    # setgroups needs the address of groups for the call.
     if external_call["setgroups", Int32](len(groups), groups.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("setgroups", code)
@@ -76,6 +78,7 @@ def change_groups(groups: List[UInt32]) raises:
 
 def initialize_groups(user: String, group: UInt32) raises:
     var name = terminated(user)
+    # initgroups needs the address of name for the call.
     if external_call["initgroups", Int32](name.unsafe_ptr(), group) != 0:
         var code = errno()
         raise failure("initgroups", code)

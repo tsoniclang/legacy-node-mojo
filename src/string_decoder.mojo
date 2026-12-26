@@ -78,6 +78,7 @@ struct NativeDecoder(Movable):
             var mask = 127 if self.encoding == "ascii" else 255
             for byte in data:
                 append_utf8(Int(byte) & mask, result)
+            # The decoder has completed or replaced each partial character.
             return String(unsafe_from_utf8=result)
 
         var i = 0

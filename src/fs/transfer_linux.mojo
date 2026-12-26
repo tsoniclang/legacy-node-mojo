@@ -20,6 +20,7 @@ def transfer(source: Int32, target: Int32, path: String) raises:
 def fileSystemNumbers(path: String) raises -> Array[Int64, 7]:
     var name = terminated(path)
     var info = Array[UInt64, 15](fill=0)
+    # The native calls borrow addresses from live storage (name, info).
     if external_call["statfs", Int32](name.unsafe_ptr(), info.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("statfs", path, code)

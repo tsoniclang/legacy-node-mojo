@@ -89,6 +89,7 @@ def _header(
     ctx[].weight += nlen + vlen + 32
     if ctx[].weight > ctx[].limit:
         return -521
+    # nghttp2 takes a raw address while the backing storage is live.
     ctx[].fields.append(String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=name, length=nlen)))
     ctx[].fields.append(String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=value, length=vlen)))
     return 0
@@ -100,6 +101,7 @@ def _data(
     if length:
         ctx[].received += length
         var event = Event(0, stream)
+        # nghttp2 takes a raw address while the backing storage is live.
         event.data.extend(Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=data, length=length))
         ctx[].events.append(event^)
     return 0
@@ -119,6 +121,7 @@ def _receive(session: Int, frame: _Frame, ctx: _Ctx) abi(.c) -> Int32:
         ctx[].events.append(Event(4, stream))
     elif kind == 6 and bit:
         var event = Event(5, stream)
+        # The frame tag determines the payload following the common header.
         var payload = frame.unsafe_offset(1).unsafe_bitcast[UInt8]().unsafe_origin_cast[ImmUnsafeAnyOrigin]()
         event.data.extend(Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=payload, length=8))
         ctx[].events.append(event^)
@@ -142,6 +145,7 @@ def _sent(session: Int, frame: _Frame, ctx: _Ctx) abi(.c) -> Int32:
     if frame[].kind == 1:
         ctx[].events.append(Event(7, frame[].stream))
     elif frame[].kind == 7:
+        # The GOAWAY tag establishes the frame layout.
         var code = frame.unsafe_bitcast[Goaway]()[].code
         ctx[].events.append(Event(UInt32(8 if code else 9), 0, code))
     return 0
@@ -167,6 +171,7 @@ def _read(
         ref body = item[]
         var count = min(size, len(body.bytes) - body.offset)
         if count > 0:
+            # The smaller of the remaining body and callback capacity bounds the copy.
             unsafe_memcpy(dest=output, src=body.bytes.unsafe_ptr().unsafe_offset(body.offset), count=count)
             body.offset += count
         if body.offset == len(body.bytes):

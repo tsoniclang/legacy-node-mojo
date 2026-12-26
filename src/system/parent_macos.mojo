@@ -15,6 +15,7 @@ struct MacOS(Parent):
         self.source = 0
 
     def start(mut self, parent: Int32) raises:
+        # The system call needs a byte address while the string is live.
         var kind = external_call["dlsym", Int](Int(-2), "_dispatch_source_type_proc\0".as_bytes().unsafe_ptr())
         if not kind:
             raise Error("Worker parent notifications require DISPATCH_SOURCE_TYPE_PROC")

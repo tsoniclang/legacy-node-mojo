@@ -20,6 +20,7 @@ comptime _D_NAME = _D_TYPE + 1
 def is_folder(path: String) raises -> Bool:
     var name = terminated(path)
     var info = StatBuffer(fill=0)
+    # The native calls borrow addresses from live storage (name, info).
     if external_call["stat", Int32](name.unsafe_ptr(), info.unsafe_ptr()) != 0:
         return False
     return is_folder_mode(mode_of(info))
@@ -28,6 +29,7 @@ def is_folder(path: String) raises -> Bool:
 def create(path: String) raises -> Int32:
     """0, or the number of the error."""
     var name = terminated(path)
+    # mkdirat needs the address of name for the call.
     if external_call["mkdirat", Int32](AT_FDCWD, name.unsafe_ptr(), Scalar[_MODE](0o777)) == 0:
         return 0
     return errno()
@@ -80,11 +82,13 @@ def next_entry(stream: Int, path: String) raises -> Int:
 
 
 def byte_at(address: Int) -> UInt8:
+    # The directory entry remains live until the next readdir.
     return Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=address)[]
 
 
 # Both dirent layouts put the name immediately after the kind.
 def filename(entry: Int) -> Pointer[UInt8, ImmUnsafeAnyOrigin]:
+    # The platform dirent layout fixes the start of the name.
     return Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=entry + _D_NAME)
 
 
@@ -117,6 +121,7 @@ def kind_of_mode(mode: UInt32) -> UInt8:
 
 def scan_folder(path: String, collect_kinds: Bool, mut kinds: List[UInt8]) raises -> List[String]:
     var name = terminated(path)
+    # The native calls borrow addresses from live storage (name, info).
     var stream = external_call["opendir", Int](name.unsafe_ptr())
     if stream == 0:
         var code = errno()
@@ -205,6 +210,7 @@ def empty_folder(descriptor: Int32, path: String, force: Bool) raises:
 def remove_tree(path: String, force: Bool, recursive: Bool) raises:
     var name = terminated(path)
     var info = StatBuffer(fill=0)
+    # The native calls borrow addresses from live storage (name, info).
     if external_call["lstat", Int32](name.unsafe_ptr(), info.unsafe_ptr()) != 0:
         var code = errno()
         if force and code == ENOENT:

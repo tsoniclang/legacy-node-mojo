@@ -34,6 +34,7 @@ def _number(path: String, optional: Bool) raises -> Int64:
     var name = terminated(path)
     var file: Int32
     while True:
+        # open needs the address of name for the call.
         file = external_call["open", Int32, num_fixed_args=2](name.unsafe_ptr(), O_CLOEXEC)
         if file >= 0:
             break

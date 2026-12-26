@@ -31,6 +31,7 @@ def _symbol[F: TrivialRegisterPassable](library: OwnedDLHandle, name: String) ra
     if not address:
         raise Error("Missing c-ares symbol " + name)
     var value = address.value()
+    # The signature comes from the c-ares declaration for this symbol.
     return Pointer(to=value).unsafe_bitcast[F]()[]
 
 
@@ -172,11 +173,13 @@ struct Settings(Movable):
             bind4(channel, host)
         if self.ipv6:
             var bind6 = lib.get_function[NoneType]("ares_set_local_ip6")
+            # The IPv6 address begins eight bytes into sockaddr_in6.
             bind6(channel, self.ipv6.value().state[].data.unsafe_ptr().unsafe_offset(8))
 
 
 def _open(lib: OwnedDLHandle, settings: Settings, context: ArcPointer[Context]) raises -> Int:
     var init = lib.get_function[Int32]("ares_init_options")
+    # The channel keeps its callback context alive until teardown.
     var address = Pointer(to=context[]).unsafe_origin_cast[MutUnsafeUntrackedOrigin]()
     var options = _Options(settings.timeout, settings.tries, address)
     var mask = Int32((1 << 2) | (1 << 9))  # TRIES, SOCK_STATE_CB
@@ -192,6 +195,7 @@ def _reverse(lib: Library, name: String) raises -> String:
     var to_ptr = lib.handle.get_function[Int]("ares_dns_addr_to_ptr")
     var addr = Array[Int32, 5](fill=0)  # ares_addr family and 16 address bytes
     var length = 0
+    # The native calls borrow addresses from live storage (name, addr).
     if not parse(name.as_bytes().unsafe_ptr(), addr.unsafe_ptr(), Pointer(to=length)):
         raise Error("EINVAL: Invalid IP address")
     var text = to_ptr(addr.unsafe_ptr())
@@ -221,6 +225,7 @@ struct Channel(Movable):
 
     def set_servers(self, servers: String) raises:
         var apply = self.lib[].handle.get_function[Int32]("ares_set_servers_csv")
+        # ares_set_servers_csv needs the address of servers for the call.
         if apply(self.handle, servers.as_bytes().unsafe_ptr()) != 0:
             raise Error("ERR_INVALID_IP_ADDRESS: Invalid DNS server address")
 
@@ -251,6 +256,7 @@ struct Channel(Movable):
         if not kind:
             target = _reverse(self.lib[], target) + "\0"
         self.settings[].active.append(self.context)
+        # ares_query_dnsrec needs the address of target for the call.
         check(query(
             self.handle, target.as_bytes().unsafe_ptr(), Int32(1), kind if kind else Int32(12),
             _done, Pointer(to=self.context[]), Int(0)
@@ -259,6 +265,7 @@ struct Channel(Movable):
     def timeout(self) raises -> UInt64:
         var next = self.lib[].handle.get_function[Int]("ares_timeout")
         var interval = Array[Int, 2](fill=0)
+        # ares_timeout needs the address of interval for the call.
         if not next(self.handle, Int(0), interval.unsafe_ptr()):
             raise Error("EBADRESP: No pending DNS request")
         return UInt64(interval[0]) * 1_000_000_000 + UInt64(interval[1]) * 1_000

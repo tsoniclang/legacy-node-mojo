@@ -27,6 +27,7 @@ comptime CHANNEL = "TSONIC_PARENT_FD"
 
 def _value(name: String) -> Int32:
     var key = name + "\0"
+    # getenv needs the address of key for the call.
     var text = external_call["getenv", Int](key.as_bytes().unsafe_ptr())
     if not text:
         return -1
@@ -42,6 +43,7 @@ def _value(name: String) -> Int32:
 
 def _hide(name: String) raises:
     var key = name + "\0"
+    # unsetenv needs the address of key for the call.
     if external_call["unsetenv", Int32](key.as_bytes().unsafe_ptr()) != 0:
         var code = errno()
         raise failure("unsetenv", code)

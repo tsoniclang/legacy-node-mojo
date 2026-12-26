@@ -28,6 +28,7 @@ struct Transform(Movable):
         var release = lib.get_function[NoneType]("EVP_CIPHER_free")
         var label = terminated(name)
         clear_errors(lib)
+        # OpenSSL needs the address of label for the call.
         var kind = fetch(Int(0), label.unsafe_ptr(), Int(0))
         if not kind:
             clear_errors(lib)
@@ -65,6 +66,7 @@ struct Transform(Movable):
     def update(mut self, data: Span[UInt8, _]) raises -> List[UInt8]:
         if not self.ctx:
             raise Error("Trying to add data in unsupported state")
+        # The extra block covers the cipher's maximum pending output.
         var result = List[UInt8](unsafe_uninit_length=len(data) + 32)
         var size = update(self.owner.crypto(), self.ctx, Int(result.unsafe_ptr()), data)
         result.shrink(size)
@@ -80,6 +82,7 @@ struct Transform(Movable):
             raise invalid_state()
         if len(data) != 16:
             raise Error("ERR_CRYPTO_INVALID_AUTH_TAG: Expected a 16 byte tag")
+        # OpenSSL needs the address of data for the call.
         control(self.owner.crypto(), self.ctx, SET_TAG, len(data), Int(data.unsafe_ptr()))
         self.tagged = True
 
@@ -103,6 +106,7 @@ struct Transform(Movable):
             if verify and not self.tagged:
                 raise invalid_state()
             ref lib = self.owner.crypto()
+            # The final block bounds the remaining cipher output.
             var result = List[UInt8](unsafe_uninit_length=32)
             var size = finish(lib, self.ctx, Int(result.unsafe_ptr()))
             result.shrink(size)
@@ -139,6 +143,7 @@ struct _Setup(TrivialRegisterPassable):
             control(lib, ctx, IV_LENGTH, size, 0)
         elif size != Int(iv_length(self.kind)):
             raise Error("ERR_CRYPTO_INVALID_IV: Invalid initialization vector")
+        # The native calls borrow addresses from live storage (iv, key).
         var address = Int(iv.unsafe_ptr()) if size else 0
         var status = begin(ctx, Int(0), Int(0), key.unsafe_ptr(), address, direction)
         require_success(lib, status, "Cipher key and IV")

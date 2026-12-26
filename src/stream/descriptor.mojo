@@ -48,6 +48,7 @@ struct Read(Work):
 
     def _run(self) raises -> Self.Result:
         var data = List[UInt8]()
+        # The descriptor call writes into reserved storage and only the filled bytes are read.
         data.resize(unsafe_uninit_length=Int(self.count))
         var actual = _read(self.file[].fd, self.position, data.unsafe_ptr(), len(data))
         data.shrink(Int(actual))

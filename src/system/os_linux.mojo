@@ -35,6 +35,7 @@ def take_uint(data: Span[UInt8, _], mut pos: Int, end: Int) -> UInt64:
 def processors() -> UInt32:
     """The processors that this process may use."""
     var mask = Array[UInt64, 16](fill=0)
+    # The system call needs the address of mask for the call.
     if external_call["sched_getaffinity", Int32](Int32(0), Int(128), mask.unsafe_ptr()) == 0:
         var found = 0
         for index in range(16):
@@ -54,6 +55,7 @@ comptime SystemInfo = Array[UInt64, 14]
 
 def systemInfo() raises -> SystemInfo:
     var info = SystemInfo(fill=0)
+    # sysinfo needs the address of info for the call.
     if external_call["sysinfo", Int32](info.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("sysinfo", code)
@@ -68,6 +70,7 @@ def memoryUnit(info: SystemInfo) -> UInt64:
 def freeMemory() raises -> Int64:
     # Node counts reclaimable memory. MemFree alone excludes it.
     while True:
+        # The system call needs a byte address while the string is live.
         var descriptor = external_call["open", Int32, num_fixed_args=2](
             "/proc/meminfo\0".as_bytes().unsafe_ptr(), O_CLOEXEC
         )
@@ -101,6 +104,7 @@ def totalMemory() raises -> Int64:
 
 def systemUptime() -> Float64:
     var stamp = Array[Int64, 2](fill=0)
+    # clock_gettime needs the address of stamp for the call.
     _ = external_call["clock_gettime", Int32](Int32(7), stamp.unsafe_ptr())
     return Float64(stamp[0]) + Float64(stamp[1]) / 1_000_000_000.0
 

@@ -7,6 +7,7 @@ from ..text.cstring import c_string
 
 
 def task_port() raises -> UInt32:
+    # The system call needs a byte address while the string is live.
     var slot = external_call["dlsym", Int](Int(-2), "mach_task_self_\0".as_bytes().unsafe_ptr())
     if not slot:
         raise failure("mach_task_self", EIO)
@@ -18,6 +19,7 @@ def release_port(task: UInt32, port: UInt32):
 
 
 def _query(key: StaticString, address: Int, mut size: Int) -> Bool:
+    # sysctlbyname needs the address of key for the call.
     return external_call["sysctlbyname", Int32](
         key.as_bytes().unsafe_ptr(), address, Pointer(to=size), Int(0), Int(0)
     ) == 0
@@ -47,6 +49,7 @@ def memory(available: Bool) raises -> Int64:
     # process estimate also counts inactive and purgeable pages.
     var words = Array[UInt32, 15](fill=0)
     var count = UInt32(15)
+    # The system call needs the address of words for the call.
     var status = external_call["host_statistics", Int32](
         host, Int32(2), words.unsafe_ptr(), Pointer(to=count)
     )
@@ -63,6 +66,7 @@ def systemUptime() -> Float64:
     # Darwin reports the boot time as a timeval. Use whole wall seconds.
     var boot = Array[Int64, 2](fill=0)
     var size = 16
+    # time needs the address of boot for the call.
     if not _query("kern.boottime\0", Int(boot.unsafe_ptr()), size) or size != 16:
         return 0.0
     return Float64(external_call["time", Int64](Int(0)) - boot[0])
@@ -70,6 +74,7 @@ def systemUptime() -> Float64:
 
 def loadAverages() raises -> List[Float64]:
     var values = List[Float64]()
+    # The system writes at most three entries and reports the count.
     values.resize(unsafe_uninit_length=3)
     if external_call["getloadavg", Int32](values.unsafe_ptr(), Int32(3)) != 3:
         raise failure("getloadavg", EIO)
@@ -84,6 +89,7 @@ def cpuSnapshot(
     var brand = Array[UInt8, 256](fill=0)
     var size = 256
     var model = String()
+    # The system call receives the offset into live storage with the remaining length.
     if _query("machdep.cpu.brand_string\0", Int(brand.unsafe_ptr()), size):
         model = c_string(Span(brand))
     var hz = UInt64(0)

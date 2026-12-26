@@ -61,6 +61,7 @@ struct SignalSet(Signals):
                 var code = errno()
                 raise failure("kqueue", code)
         var handler = receive
+        # sigaction takes a handler address in its first word.
         var action = Disposition(Pointer(to=handler).unsafe_bitcast[Int]()[], 0, 2)  # SA_RESTART
         var old = Disposition(0, 0, 0)
         if external_call["sigaction", Int32](number, Pointer(to=action), Pointer(to=old)) < 0:
@@ -103,6 +104,7 @@ struct SignalSet(Signals):
         var rows = Array[Event, 31](fill=Event(0, 0, 0))
         var timeout = Array[Int64, 2](fill=0)
         while True:
+            # The native calls borrow addresses from live storage (rows, timeout).
             var count = events(self.descriptor, rows.unsafe_ptr(), 31, Int(timeout.unsafe_ptr()))
             keep(timeout)
             if count >= 0:

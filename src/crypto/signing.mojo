@@ -36,6 +36,7 @@ struct Signing(Movable):
             var limit = size(address(key))
             if limit <= 0:
                 raise wrong_key()
+            # OpenSSL writes into reserved storage and only the filled bytes are read.
             var signature = List[UInt8](unsafe_uninit_length=Int(limit))
             var length = UInt32(0)
             clear_errors(lib)
@@ -56,6 +57,7 @@ struct Signing(Movable):
             ref lib = self.digest.calls[].library
             var check = lib.get_function[Int32]("EVP_VerifyFinal")
             clear_errors(lib)
+            # EVP_VerifyFinal needs the address of signature for the call.
             var status = check(ctx, signature.unsafe_ptr(), UInt32(len(signature)), address(key))
             if status != 1:
                 clear_errors(lib)

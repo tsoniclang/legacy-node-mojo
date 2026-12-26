@@ -73,6 +73,7 @@ struct Outgoing(Movable):
     # -1 peer closed, 0 wait for writability, 1 complete.
     def flush(mut self, mut loop: Loop, target: Descriptor) raises -> Int32:
         while self.sent < len(self.bytes):
+            # The worker transport receives the offset into live storage with the remaining length.
             var vector: Array[Int, 2] = [
                 Int(self.bytes.unsafe_ptr().unsafe_offset(self.sent)), len(self.bytes) - self.sent
             ]
@@ -132,6 +133,7 @@ struct Incoming(Movable):
         while len(self.bytes) < end:
             var offset = len(self.bytes)
             var size = min(65536, end - offset)
+            # The worker transport writes into reserved storage and only the filled bytes are read.
             self.bytes.resize(unsafe_uninit_length=offset + size)
             var at = Int(self.bytes.unsafe_ptr().unsafe_offset(offset))
             var before = len(self.rights)

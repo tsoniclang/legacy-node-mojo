@@ -46,6 +46,7 @@ def _load(lib: OwnedDLHandle, text: Span[UInt8, _], private: Bool) raises -> Int
     var close = lib.get_function[Int32]("BIO_free")
     var name = String("PEM_read_bio_PrivateKey" if private else "PEM_read_bio_PUBKEY")
     var read = lib.get_function[Int](name)
+    # OpenSSL needs the address of text for the call.
     var bio = require_pointer(lib, memory(text.unsafe_ptr(), Int32(len(text))), "PEM input")
     try:
         clear_errors(lib)
@@ -90,6 +91,7 @@ def _pem(lib: OwnedDLHandle, key: Int, private: Bool) raises -> String:
             var write_key = lib.get_function[Int32]("PEM_write_bio_PUBKEY")
             require_success(lib, write_key(bio, key), "Public key export")
         var size = pending(bio)
+        # The BIO reports the byte count to copy before it is freed.
         var bytes = List[UInt8](unsafe_uninit_length=size)
         var read_count = 0
         require_success(lib, read(bio, bytes.unsafe_ptr(), size, Pointer(to=read_count)), "PEM read")

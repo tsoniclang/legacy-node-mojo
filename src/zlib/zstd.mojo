@@ -100,6 +100,7 @@ struct ZstdCodec(Movable):
     def pull(mut self, data: Span[UInt8, _]) raises -> Optional[List[UInt8]]:
         if not self.input.ready():
             return None
+        # The codec writes into reserved storage and only the filled bytes are read.
         var buffer = List[UInt8](unsafe_uninit_length=self.chunk)
         while True:
             ref input = self.input

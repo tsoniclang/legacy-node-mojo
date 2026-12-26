@@ -23,16 +23,20 @@ struct AddressSlot(TrivialRegisterPassable):
     var value: Int
 
 
+# The system record owns this byte for the duration of the scan.
 def byte_at(address: Int) -> UInt8: return Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=address)[]
 
 
+# The platform layout fixes the aligned word offset in the live record.
 def word_at(address: Int, offset: Int) -> Int: return Pointer[Int, ImmUnsafeAnyOrigin](unsafe_from_address=address + offset)[]
 
 
+# The platform layout fixes the 32-bit field offset in the live record.
 def dword_at(address: Int, offset: Int) -> UInt32: return Pointer[UInt32, ImmUnsafeAnyOrigin](unsafe_from_address=address + offset)[]
 
 
 def same_c_text(left: Int, right: Int) -> Bool:
+    # Both system names are terminated and valid during comparison.
     var a = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=left)
     var b = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=right)
     return external_call["strcmp", Int32](a, b) == 0
@@ -40,6 +44,7 @@ def same_c_text(left: Int, right: Int) -> Bool:
 
 def address_family(block: Int) -> UInt16:
     comptime if _LINUX:
+        # The platform sockaddr layout fixes the family field.
         return Pointer[UInt16, ImmUnsafeAnyOrigin](unsafe_from_address=block)[]
     else:
         return UInt16(byte_at(block + 1))
@@ -56,6 +61,7 @@ def mac_text(block: Int) -> String:
         start = block + 8 + Int(byte_at(block + 5))
         if start + length > block + Int(byte_at(block)):
             length = 0
+    # Six octets and five separators fill exactly 17 ASCII bytes.
     var text = String(unsafe_uninit_length=17)
     var out = text.unsafe_ptr_mut()
     var digits = "0123456789abcdef".as_bytes()
@@ -76,6 +82,7 @@ def address_text(block: Int, family: UInt16) raises -> String:
     if block != 0:
         var offset = Int(4) if family == AF_INET else Int(8)
         comptime if _LINUX:
+            # The native calls borrow addresses from live storage (text, zero).
             var source = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=block + offset)
             output = external_call["inet_ntop", Int](af, source, text.unsafe_ptr(), UInt32(46))
         else:
@@ -147,6 +154,7 @@ def accountFolder() raises -> String: return getpwuid(getuid()).pw_dir
 
 def machineName() raises -> String:
     var buffer = Array[UInt8, 256](fill=0)
+    # gethostname needs the address of buffer for the call.
     if external_call["gethostname", Int32](buffer.unsafe_ptr(), Int(255)) != 0:
         var code = errno()
         raise failure("gethostname", code)
@@ -155,6 +163,7 @@ def machineName() raises -> String:
 
 def unameField(which: Int32) raises -> String:
     var buffer = Array[UInt8, _UTS_SIZE](fill=0)
+    # uname needs the address of buffer for the call.
     if external_call["uname", Int32](buffer.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("uname", code)
@@ -252,6 +261,7 @@ def networkSnapshot(mut interfaceNames: List[String]) raises -> List[NetworkRow]
             node = word_at(node, 0)
     finally:
         if head != 0:
+            # freeifaddrs consumes the original head once after traversal.
             external_call["freeifaddrs", NoneType](Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=head))
     interfaceNames = names^
     return result^

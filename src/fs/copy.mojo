@@ -29,6 +29,7 @@ def _times(target: String, info: StatBuffer) raises:
     for i in range(2):
         times[i] = info[ATIME_WORD + i]
         times[2 + i] = info[MTIME_WORD + i]
+    # The native calls borrow addresses from live storage (name, times).
     if external_call["utimensat", Int32](AT_FDCWD, name.unsafe_ptr(), times.unsafe_ptr(), Int32(0)) != 0:
         var code = errno()
         raise path_failure("utimensat", target, code)

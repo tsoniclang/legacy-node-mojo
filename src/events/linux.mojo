@@ -19,6 +19,7 @@ def cell() -> Pointer[Words, MutUnsafeAnyOrigin]:
         constraints="=r",
         has_side_effect=False,
     ]()
+    # The signal handler uses the stable address registered for this cell.
     return Pointer[Words, MutUnsafeAnyOrigin](unsafe_from_address=at)
 
 
@@ -89,6 +90,7 @@ struct SignalSet(Signals):
         while not words[].pending.compare_exchange(previous, previous & ~_bit(number)):
             pass
         var handler = receive
+        # sigaction takes a handler address in its first word.
         var action = Disposition(
             Pointer(to=handler).unsafe_bitcast[Int]()[], Array[UInt64, 16](fill=0), 0x10000000, 0, 0
         )

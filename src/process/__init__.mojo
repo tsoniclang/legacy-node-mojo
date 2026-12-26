@@ -71,6 +71,7 @@ def groupNumbers() raises -> List[UInt32]:
     var result = List[UInt32]()
     var probe = Array[UInt32, 1](fill=0)
     while True:
+        # The process API writes into reserved storage and only the filled bytes are read.
         var needed = external_call["getgroups", Int32](Int32(0), probe.unsafe_ptr())
         if needed < 0:
             var code = errno()
@@ -105,6 +106,7 @@ def monotonicTime() -> Int64:
 
 def _rusageRecord(who: Int32) raises -> Array[Int64, 18]:
     var info = Array[Int64, 18](fill=0)
+    # getrusage needs the address of info for the call.
     if external_call["getrusage", Int32](who, info.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("getrusage", code)
@@ -163,6 +165,7 @@ def availableBytes() raises -> Int64:
 
 def changeDirectory(path: String) raises:
     var bytes = terminated(path)
+    # chdir needs the address of bytes for the call.
     if external_call["chdir", Int32](bytes.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("chdir", path, code)
@@ -172,6 +175,7 @@ def environmentNames() raises -> List[String]:
     var address = environment_address()
     var result = List[String]()
     if address:
+        # The system environment is a null-terminated vector of C strings.
         var entries = Pointer[Int, ImmUnsafeAnyOrigin](unsafe_from_address=address)
         var index = 0
         while entries[unsafe_offset=index] != 0:
@@ -186,6 +190,7 @@ def environmentNames() raises -> List[String]:
 def setVariable(name: String, value: String) raises:
     var key = terminated(name)
     var data = terminated(value)
+    # The native calls borrow addresses from live storage (key, data).
     if external_call["setenv", Int32](key.unsafe_ptr(), data.unsafe_ptr(), Int32(1)) != 0:
         var code = errno()
         raise failure("setenv", code)
@@ -193,6 +198,7 @@ def setVariable(name: String, value: String) raises:
 
 def unsetVariable(name: String) raises:
     var key = terminated(name)
+    # unsetenv needs the address of key for the call.
     if external_call["unsetenv", Int32](key.unsafe_ptr()) != 0:
         var code = errno()
         raise failure("unsetenv", code)

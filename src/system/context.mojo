@@ -18,6 +18,7 @@ def workingFolder() raises -> String:
 
 def variable(name: String) raises -> Optional[String]:
     var bytes = terminated(name)
+    # getenv needs the address of bytes for the call.
     var address = external_call["getenv", Int](bytes.unsafe_ptr())
     if address == 0:
         return None
@@ -27,6 +28,7 @@ def variable(name: String) raises -> Optional[String]:
 def environment_address() raises -> Int:
     var symbol: Int
     comptime if CompilationTarget.is_linux():
+        # The system call needs a byte address while the string is live.
         symbol = external_call["dlsym", Int](Int(0), "environ\0".as_bytes().unsafe_ptr())
     else:
         symbol = external_call["_NSGetEnviron", Int]()

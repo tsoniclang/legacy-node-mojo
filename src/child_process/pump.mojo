@@ -13,6 +13,7 @@ def receive(mut process: Process, index: Int) raises -> Bool:
     ref result = process.outputs[index - 1]
     var start = len(result)
     var space = min(65536, process.limit - start + 1)
+    # The pipe API writes into reserved storage and only the filled bytes are read.
     result.resize(unsafe_uninit_length=start + space)
     while True:
         var count = external_call["read", Int](fd, result.unsafe_ptr().unsafe_offset(start), space)
@@ -38,6 +39,7 @@ def _write_some(mut process: Process, data: Span[UInt8, _], mut offset: Int) rai
     if fd < 0:
         return
     if offset < len(data):
+        # The pipe API receives the offset into live storage with the remaining length.
         var parts: Array[Int, 2] = [Int(data.unsafe_ptr().unsafe_offset(offset)), len(data) - offset]
         var sent = write_once(fd, Span(parts), Int32(1))
         if sent < 0:

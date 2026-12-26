@@ -219,6 +219,7 @@ def answerText(query: Query, index: UInt32, key: UInt32) raises -> String:
         var value = data(query.record(index), field, Pointer(to=length))
         if not length:
             return ""
+        # c-ares owns the answer storage until the callback returns.
         var bytes = _Bytes(unsafe_from_address=value)
         return String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=length))
     var text = lib.get_function[Int]("ares_dns_rr_get_str")
@@ -232,6 +233,7 @@ def answerAddress(query: Query, index: UInt32) raises -> String:
     var get = query.channel[].lib[].handle.get_function[Int](name)
     var address = get(query.record(index), kind * 100 + 1)
     var text = Array[UInt8, 46](fill=0)
+    # c-ares owns the answer storage until the callback returns.
     if not address or not external_call["inet_ntop", Int](
         INET if kind == 1 else INET6, _Bytes(unsafe_from_address=address), text.unsafe_ptr(), UInt32(46)
     ):
@@ -251,6 +253,7 @@ def answerEntries(query: Query, index: UInt32) raises -> List[String]:
         if not length:
             fields.append("")
             continue
+        # c-ares owns the answer storage until the callback returns.
         var bytes = _Bytes(unsafe_from_address=address)
         fields.append(String(from_utf8_lossy=Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=length)))
     return fields^
@@ -262,6 +265,7 @@ def answerBytes(query: Query, index: UInt32) raises -> List[UInt8]:
     var address = data(query.record(index), UInt32(5204), Pointer(to=length))
     var result = List[UInt8](capacity=length)
     if length:
+        # c-ares owns the answer storage until the callback returns.
         var bytes = _Bytes(unsafe_from_address=address)
         result.extend(Span[UInt8, ImmUnsafeAnyOrigin](unsafe_ptr=bytes, length=length))
     return result^

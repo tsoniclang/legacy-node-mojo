@@ -26,6 +26,7 @@ struct Linux(Socket):
     def pair() raises -> Array[Int32, 2]:
         var pair = Array[Int32, 2](fill=-1)
         var flags = Int32(1) | O_NONBLOCK | O_CLOEXEC
+        # socketpair needs the address of pair for the call.
         if external_call["socketpair", Int32](Int32(1), flags, Int32(0), pair.unsafe_ptr()) != 0:
             var saved = errno()
             raise failure("socketpair", saved)

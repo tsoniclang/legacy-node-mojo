@@ -7,6 +7,7 @@ from ..system.errors import EINTR, errno, failure
 def _wait(kind: Int32, number: Int32) raises -> Int32:
     # siginfo_t is 128 bytes on Linux x86-64. si_code at 8, si_status at 24.
     var info = Array[Int32, 32](fill=0)
+    # waitid needs the address of info for the call.
     while external_call["waitid", Int32](kind, number, info.unsafe_ptr(), Int32(4)) != 0:
         var code = errno()
         if code != EINTR:
@@ -18,12 +19,14 @@ struct Linux(Spawn):
     @staticmethod
     def defaults() -> SignalSet:
         var mask = SignalSet(fill=0)
+        # sigfillset needs the address of mask for the call.
         _ = external_call["sigfillset", Int32](mask.unsafe_ptr())
         return mask^
 
     @staticmethod
     def pipe() raises -> Array[Int32, 2]:
         var pair = Array[Int32, 2](fill=-1)
+        # pipe2 needs the address of pair for the call.
         if external_call["pipe2", Int32](pair.unsafe_ptr(), O_CLOEXEC) < 0:
             var code = errno()
             raise failure("pipe2", code)
@@ -31,6 +34,7 @@ struct Linux(Spawn):
 
     @staticmethod
     def inherit(mut setup: Actions, fd: Int32) -> Int32:
+        # posix_spawn_file_actions_adddup2 needs the address of setup for the call.
         return external_call["posix_spawn_file_actions_adddup2", Int32](setup.unsafe_ptr(), fd, fd)
 
     @staticmethod

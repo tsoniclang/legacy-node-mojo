@@ -25,6 +25,7 @@ struct _Name(TrivialRegisterPassable):
 
 
 def _collect(item: Raw, state: Raw) abi(.c):
+    # The OpenSSL enumeration callback receives the caller's names list.
     var names = state.unsafe_bitcast[List[String]]()
     names[].append(copied(item.unsafe_bitcast[_Name]()[].name))
 
@@ -43,6 +44,7 @@ def names(hashes: Bool) raises -> List[String]:
     var result = List[String]()
     for label in labels:
         var text = label + "\0"
+        # OpenSSL needs the address of text for the call.
         var kind = fetch(Int(0), text.as_bytes().unsafe_ptr(), Int(0))
         if kind:
             free(kind)

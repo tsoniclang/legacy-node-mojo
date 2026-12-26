@@ -20,6 +20,7 @@ struct Scrypt(Movable):
         var p = UInt64(self.p.value()) if self.p else UInt64(1)
         var maximum = UInt64(self.maximum.value()) if self.maximum else UInt64(33554432)
         clear_errors(lib)
+        # The native calls borrow addresses from live storage (password, salt, output).
         var status = call(password.unsafe_ptr(), len(password), salt.unsafe_ptr(), len(salt),
                           n, r, p, maximum, output.unsafe_ptr(), len(output))
         if status != 1:
@@ -59,6 +60,7 @@ struct Settings(Movable):
             else:
                 self.expand(lib, data, salt, info, result)
         except problem:
+            # The wipe covers the entire result before its storage is released.
             wipe(result.unsafe_ptr(), len(result))
             raise problem^
         return result^

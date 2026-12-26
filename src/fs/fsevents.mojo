@@ -36,6 +36,7 @@ struct _Inbox(Movable):
 
 
 def _receive(stream: Int, context: Int, count: Int, paths: Int, flags: Int, ids: Int) abi("C"):
+    # FSEvents lends count paths and flags to the registered inbox callback.
     var box = Pointer[_Inbox, MutUnsafeAnyOrigin](unsafe_from_address=context)
     var names = Pointer[Int, ImmUnsafeAnyOrigin](unsafe_from_address=paths)
     var bits = Pointer[UInt32, ImmUnsafeAnyOrigin](unsafe_from_address=flags)
@@ -65,6 +66,7 @@ def _stream(lib: OwnedDLHandle, root: String, context: Int) raises -> Int:
     var callbacks = cf.get_symbol[NoneType]("kCFTypeArrayCallBacks")
     if not callbacks:
         raise Error("EIO: Missing CoreFoundation symbol kCFTypeArrayCallBacks")
+    # The native calls borrow addresses from live storage (bytes, fields).
     var path = string(Int(0), bytes.unsafe_ptr(), len(bytes), UInt32(0x08000100), UInt8(0))
     if not path:
         raise Error("EINVAL: Invalid watch path")
@@ -112,6 +114,7 @@ struct _Folder(Movable):
         _ = self.library.get_function[NoneType]("FSEventStreamStop")
         _ = self.library.get_function[NoneType]("FSEventStreamInvalidate")
         _ = self.library.get_function[NoneType]("FSEventStreamRelease")
+        # The filesystem call needs a byte address while the string is live.
         self.serial = external_call["dispatch_queue_create", Int]("tsonic.fs\0".as_bytes().unsafe_ptr(), Int(0))
         if not self.serial:
             raise Error("ENOMEM: Cannot allocate watch queue")
@@ -134,6 +137,7 @@ struct _Folder(Movable):
                 abort("Lost FSEvents cleanup symbols")
         if self.serial:
             var done = _barrier
+            # The filesystem call takes a raw address while the backing storage is live.
             external_call["dispatch_sync_f", NoneType](self.serial, Int(0), Pointer(to=done).unsafe_bitcast[Int]()[])
             external_call["dispatch_release", NoneType](self.serial)
         _ = self.inbox[].fd
@@ -211,6 +215,7 @@ struct State(Watching):
                         self.basename = self.name
                     return kind^
             var event = Event(0, 0, 0)
+            # The filesystem call needs the address of timeout for the call.
             var count = events(self.fd, Pointer(to=event), 1, Int(timeout.unsafe_ptr()))
             if not count:
                 return None

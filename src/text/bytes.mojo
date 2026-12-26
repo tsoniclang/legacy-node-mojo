@@ -74,6 +74,7 @@ def append_utf8(cp: Int, mut result: List[UInt8]):
 
 def hexadecimal(bytes: Span[UInt8, _]) -> String:
     var digits = "0123456789abcdef".as_bytes()
+    # Each byte fills two ASCII hex positions.
     var result = String(unsafe_uninit_length=2 * len(bytes))
     var to = result.unsafe_ptr_mut()
     for index in range(len(bytes)):

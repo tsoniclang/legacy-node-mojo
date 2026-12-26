@@ -64,6 +64,7 @@ def open_path(path: String, flags: Int32, mode: Int32 = 0) raises -> Int32:
     """The caller closes the descriptor."""
     var name = terminated(path)
     while True:
+        # open needs the address of name for the call.
         var descriptor = external_call["open", Int32, num_fixed_args=2](name.unsafe_ptr(), flags | O_CLOEXEC, mode)
         if descriptor >= 0:
             return descriptor
@@ -78,6 +79,7 @@ def close_descriptor(descriptor: Int32):
 
 def info_of(descriptor: Int32, path: String) raises -> StatBuffer:
     var info = StatBuffer(fill=0)
+    # fstat needs the address of info for the call.
     if external_call["fstat", Int32](descriptor, info.unsafe_ptr()) != 0:
         var code = errno()
         raise path_failure("fstat", path, code)
@@ -88,6 +90,7 @@ def read_from(descriptor: Int32, path: String) raises -> List[UInt8]:
     # One byte more than the size, so that the end is found without a larger block. A file of `/proc` has the size 0.
     var size = Int(size_of_file(info_of(descriptor, path)))
     var data = List[UInt8]()
+    # The system call writes into reserved storage and only the filled bytes are read.
     data.resize(unsafe_uninit_length=size + 1 if size > 0 else 4096)
     var used = 0
     while True:
@@ -175,6 +178,7 @@ def write_at(fd: Int32, position: Optional[Int64], data: Span[UInt8, _]) -> Int:
     if not data:
         return 0
     if position:
+        # pwrite needs the address of data for the call.
         var sent = external_call["pwrite", Int](fd, data.unsafe_ptr(), len(data), position.value())
         return sent if sent >= 0 else -Int(errno())
     var vectors: Array[Int, 2] = [Int(data.unsafe_ptr()), len(data)]

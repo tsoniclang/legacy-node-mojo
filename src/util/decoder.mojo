@@ -14,6 +14,7 @@ struct _Converter(Movable):
         var open = uc.library[].get_function[Int]("ucnv_open" + uc.suffix)
         var status = Int32(0)
         var name = terminated(label)
+        # The decoder needs the address of name for the call.
         var address = open(name.as_bytes().unsafe_ptr(), Pointer(to=status))
         if status > 0 or not address:
             raise Error("ERR_ENCODING_NOT_SUPPORTED: " + label)
@@ -47,6 +48,7 @@ struct _Converter(Movable):
         ref uc = self.icu
         var decode = uc.library[].get_function[NoneType]("ucnv_toUnicode" + uc.suffix)
         var reset = uc.library[].get_function[NoneType]("ucnv_resetToUnicode" + uc.suffix)
+        # The decoder writes into reserved storage and only the filled bytes are read.
         var source = data.unsafe_ptr()
         var limit = source.unsafe_offset(len(data))
         # A completed multibyte character may begin in the previous input.

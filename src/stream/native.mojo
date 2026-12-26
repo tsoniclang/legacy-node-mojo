@@ -218,6 +218,7 @@ def takeBytes(mut loop: Loop, port: Adoption) raises -> Optional[List[UInt8]]:
         if not descriptor[].owns and not readable(fd):
             return None
         if not data:
+            # The descriptor call writes into reserved storage and only the filled bytes are read.
             data.resize(unsafe_uninit_length=Int(_limit(state[])))
         var count = read_at(fd, state[].position, data.unsafe_ptr(), len(data))
         if count == 0:
@@ -318,6 +319,7 @@ def writeSome(port: Adoption, data: Span[UInt8, _], offset: UInt32) raises -> UI
     while True:
         var count: Int
         if descriptor[].socket:
+            # send needs the address of bytes for the call.
             count = external_call["send", Int](descriptor[].fd, bytes.unsafe_ptr(), len(bytes), MSG_NOSIGNAL)
             if count < 0:
                 count = -Int(errno())

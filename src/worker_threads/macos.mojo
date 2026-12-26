@@ -42,6 +42,7 @@ struct MacOS(Socket):
     @staticmethod
     def pair() raises -> Array[Int32, 2]:
         var pair = Array[Int32, 2](fill=-1)
+        # socketpair needs the address of pair for the call.
         if external_call["socketpair", Int32](Int32(1), Int32(1), Int32(0), pair.unsafe_ptr()) != 0:
             var code = errno()
             raise failure("socketpair", code)
@@ -59,6 +60,7 @@ struct MacOS(Socket):
     @always_inline
     def send(mut loop: Loop, fd: Int32, vector: Array[Int, 2], mut rights: List[Descriptor]) raises -> Int:
         if not rights:
+            # The caller supplies the base and remaining size of a live vector.
             var data = Pointer[UInt8, ImmUnsafeAnyOrigin](unsafe_from_address=vector[0])
             var sent = external_call["send", Int](fd, data, vector[1], MSG_NOSIGNAL)
             return sent if sent >= 0 else -Int(errno())

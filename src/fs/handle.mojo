@@ -129,6 +129,7 @@ struct _Read(Work):
     def _run(self) raises -> Self.Result:
         var fd = _descriptor(self.active)
         var data = List[UInt8]()
+        # The filesystem call writes into reserved storage and only the filled bytes are read.
         data.resize(unsafe_uninit_length=Int(self.length))
         var n = _read(fd, self.position, data.unsafe_ptr(), len(data))
         data.shrink(Int(n))
@@ -224,6 +225,7 @@ struct FileHandleHandle(Movable):
         return not self._slot[].active
 
     def read(self, position: Optional[Int64], buffer: Span[UInt8, MutUnsafeAnyOrigin]) raises -> UInt32:
+        # The filesystem call needs the address of buffer for the call.
         return _read(_descriptor(self._slot[].active), position, buffer.unsafe_ptr(), len(buffer))
 
     def readAsync(self, mut loop: Loop, position: Optional[Int64], length: UInt32) -> Pending[List[UInt8]]:

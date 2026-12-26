@@ -47,6 +47,7 @@ struct State(Watching):
         self.paths = {}
         self.scans = []
         self.words = List[UInt32]()
+        # The first read fills the event buffer before any record is decoded.
         self.words.resize(unsafe_uninit_length=4096)
         self.used = 0
         self.cursor = 0
@@ -61,6 +62,7 @@ struct State(Watching):
         if child:
             flags |= _CHILD
         var name = terminated(path)
+        # inotify_add_watch needs the address of name for the call.
         var wd = external_call["inotify_add_watch", Int32](self.fd, name.unsafe_ptr(), flags)
         if wd < 0:
             var code = errno()
@@ -111,6 +113,7 @@ struct State(Watching):
 
     def fill(mut self) raises -> Bool:
         while True:
+            # read needs the address of self.words for the call.
             var count = external_call["read", Int](self.fd, self.words.unsafe_ptr(), len(self.words) * 4)
             if count > 0:
                 self.cursor = 0
@@ -145,6 +148,7 @@ struct State(Watching):
                 continue
             ref prefix = self.paths[wd]
             if size:
+                # The name follows the four header words of a complete event.
                 var item = copied(Int(self.words.unsafe_ptr().unsafe_offset(at + 4)))
                 self.name = _below(prefix, item)
             else:
