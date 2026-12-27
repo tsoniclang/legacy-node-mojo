@@ -46,7 +46,7 @@ UTF-8 bytes uses ordinary basename. For a longer suffix ending in the
 entire component, Node keeps the component and any trailing separators.
 This includes a path of separators, after the drive prefix on Windows.
 For example, `basename("b/", "ab")` gives `"b/"`. The differential cases in
-node-js `test/support/paths.mjs` check both path syntaxes. For suffixes containing a supplementary
+node-js `test/platform/paths.mjs` check both path syntaxes. For suffixes containing a supplementary
 character the platform checks compare the UTF-8 byte lengths first.
 A suffix longer than the path gives the basename without a suffix.
 The remaining generated cases use Node directly. Check every path on
