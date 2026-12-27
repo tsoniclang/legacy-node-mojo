@@ -165,6 +165,10 @@ struct _Folder(Movable):
             raise Error("EIO: Cannot start FSEvents stream")
 
     def __deinit__(deinit self):
+        self._stop()
+
+    # The callback context stays in the borrowed watch until the queue drains.
+    def _stop(self):
         if self.stream:
             if self.started:
                 self.calls[].FSEventStreamStop(self.stream)
@@ -175,7 +179,6 @@ struct _Folder(Movable):
             # The filesystem call takes a raw address while the backing storage is live.
             external_call["dispatch_sync_f", NoneType](self.serial, Int(0), Pointer(to=done).unsafe_bitcast[Int]()[])
             external_call["dispatch_release", NoneType](self.serial)
-        _ = self.inbox[].fd
 
     def next(mut self, mut name: String, mut again: Bool) raises -> Optional[String]:
         if self.position == len(self.batch):

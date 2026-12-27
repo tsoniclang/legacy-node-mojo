@@ -104,6 +104,10 @@ def initialize(mut state: DigestState, algorithm: Optional[String], key: NativeC
 def sign(calls: Pointer[DigestCalls, ImmUntrackedOrigin], algorithm: Optional[String], data: Span[UInt8, _], key: NativeCryptoKey) raises -> List[UInt8]:
     var state = DigestState(calls)
     initialize(state, algorithm, key, True)
+    return _sign_value(state, data)
+
+
+def _sign_value(state: DigestState, data: Span[UInt8, _]) raises -> List[UInt8]:
     return sign_value(state.calls[].library[], state.context, data)
 
 
@@ -112,4 +116,8 @@ def verify(
 ) raises -> Bool:
     var state = DigestState(calls)
     initialize(state, algorithm, key, False)
+    return _verify_value(state, signature, data)
+
+
+def _verify_value(state: DigestState, signature: Span[UInt8, _], data: Span[UInt8, _]) raises -> Bool:
     return verify_value(state.calls[].library[], state.context, signature, data)

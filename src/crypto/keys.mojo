@@ -5,7 +5,7 @@ from ..system.errors import terminated
 from ..text.cstring import copied
 from .handles import NativeCryptoKey
 from .material import Details, Key, PKey, Secret, require_success
-from .pkey import address, generate_key, require_pointer, to_spki, from_der
+from .pkey import generate_key, require_pointer, to_spki, from_der
 from ..system.loader import service as once
 from ..system.openssl import Function, crypto_handle
 
@@ -69,7 +69,7 @@ def public_key(key: NativeCryptoKey) raises -> NativeCryptoKey:
         raise wrong_key()
     var result = PKey()
     ref lib = result.owner.crypto()
-    var bytes = to_spki(lib, address(key))
+    var bytes = to_spki(lib, key.key[].asymmetric.value())
     result.address = from_der(lib, bytes, False)
     return _wrap(result^, False)
 
@@ -109,7 +109,7 @@ def load_key(text: Span[UInt8, _], private: Bool) raises -> NativeCryptoKey:
     raise Error("ERR_OSSL_UNSUPPORTED: Cannot decode PEM key")
 
 
-def _pem(lib: OwnedDLHandle, key: Int, private: Bool) raises -> String:
+def _pem(lib: OwnedDLHandle, key: PKey, private: Bool) raises -> String:
     ref api = once["crypto_keys"](_load_api)[]
     var memory = api.BIO_s_mem
     var create = api.BIO_new
@@ -121,11 +121,11 @@ def _pem(lib: OwnedDLHandle, key: Int, private: Bool) raises -> String:
         clear_errors(lib)
         if private:
             var write_key = api.PEM_write_bio_PKCS8PrivateKey
-            var status = write_key(bio, key, Int(0), Int(0), Int32(0), Int(0), Int(0))
+            var status = write_key(bio, key.address, Int(0), Int(0), Int32(0), Int(0), Int(0))
             require_success(lib, status, "Private key export")
         else:
             var write_key = api.PEM_write_bio_PUBKEY
-            require_success(lib, write_key(bio, key), "Public key export")
+            require_success(lib, write_key(bio, key.address), "Public key export")
         var size = pending(bio)
         # The BIO reports the byte count to copy before it is freed.
         var bytes = List[UInt8](unsafe_uninit_length=size)
@@ -163,4 +163,4 @@ struct Generation(Movable):
             if kind == "RSA" and bits < 512:
                 raise Error("ERR_OSSL_KEY_SIZE_TOO_SMALL: Key size too small")
             raise problem^
-        return (_pem(lib, key.address, False), _pem(lib, key.address, True))
+        return (_pem(lib, key, False), _pem(lib, key, True))

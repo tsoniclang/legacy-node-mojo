@@ -4,6 +4,7 @@
 //   node test/support/run.mjs [NAME…]
 // The tree-removal client creates only isolated test folders in .temp/.
 // MOJO is the command of Mojo 1.3.0, else "mojo". NODE_JS is the folder of node-js, else the one beside this repository.
+import { credentials, releaseOrder, traced } from "./owners.mjs";
 import { combined } from "./modules.mjs";
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
@@ -57,15 +58,18 @@ async function check(name, mode) {
     const binary = join(work, name + ".bin");
     const [program, ...args] = limits("300");
     const source = name === "modules" ? combined(work, root, runtime) : join(root, "test/native", name + ".mojo");
+    const packages = name === "owners" ? traced(work, root) : join(work, "modules");
     const built = await run(program, [...args,
-        mojo, "build", ...(process.platform === "darwin" ? ["-j", "2"] : []), ...mode.flags, "-I", join(work, "modules"), "-I", join(root, "test/native"), source, "-o", binary], {});
+        mojo, "build", ...(process.platform === "darwin" ? ["-j", "2"] : []), ...mode.flags, "-I", packages, "-I", join(root, "test/native"), source, "-o", binary], {});
     if (!built.ok) return built.output + built.errors;
     const env = { ...process.env, NODE_MOJO_SET: "x=y é", NODE_MOJO_EMPTY: "" };
     const [command, ...inputs] = limits("45");
-    const { ok, output, errors } = await run(command, [...inputs, binary, "one two", "é"], { cwd: work, env, timeout: mac ? 0 : 60000 });
+    if (name === "owners") credentials(work);
+    let { ok, output, errors } = await run(command, [...inputs, binary, "one two", "é"], { cwd: work, env, timeout: mac ? 0 : 60000 });
     if (!ok) return output + errors.slice(0, 4000);
     if (name === "process" && errors !== "0123456789".repeat(20000)) return "Incomplete stderr write";
     if (mode !== optimized && errors) return errors.slice(0, 4000);
+    if (name === "owners") output = releaseOrder(output);
     const want = expected(output);
     if (output !== want || !output) return `wanted:\n${want}\nis:\n${output}`;
     if (memory.leaks && mode === optimized && ["callback", "stream", "process", "fs", "fsremove"].includes(name)) {
