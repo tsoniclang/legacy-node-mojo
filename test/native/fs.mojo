@@ -3,7 +3,7 @@ from tsonic_native.node_mojo.fs.copy import CopyLinks, CopyPolicy
 from tsonic_native.node_mojo.fs import inotify_linux
 from check import check, section
 from std.sys.info import CompilationTarget
-from std.ffi import external_call
+from std.ffi import external_call, get_errno
 from tsonic_runtime.loop import Loop
 from tsonic_native.node_mojo.fs.inotify import (
     NativeWatch, watchOpen, watchClosed, watchNext, watchName, watchClose, watchReady,
@@ -286,22 +286,57 @@ def check_tree(mut loop: Loop, root: String) raises:
     pending^.close(loop)
 
 
+def closed(fd: Int32) -> Bool:
+    # F_GETFD on a released descriptor must fail with EBADF.
+    return fd >= 0 and external_call["fcntl", Int32, num_fixed_args=2](fd, Int32(1)) == -1 and get_errno().value == 9
+
+
+def kqueue_count() raises -> Int:
+    # Darwin PROC_PIDLISTFDS returns pairs of descriptor and type. Only
+    # PROX_FDTYPE_KQUEUE matters here. System services can open unrelated files.
+    var entries = Array[Int32, 512](fill=0)
+    var pid = external_call["getpid", Int32]()
+    # proc_pidinfo borrows the array for the duration of this call.
+    var size = external_call["proc_pidinfo", Int32](
+        pid, Int32(1), UInt64(0), entries.unsafe_ptr(), Int32(2048)
+    )
+    if size <= 0 or size >= 2048 or size % 8 != 0:
+        raise Error("Cannot read a complete descriptor list")
+    var count = 0
+    for i in range(Int(size) // 8):
+        if entries[2 * i + 1] == 5:
+            count += 1
+    return count
+
+
 def check_partial(root: String) raises:
-    var descriptors = String("/proc/self/fd") if CompilationTarget.is_linux() else String("/dev/fd")
-    var before = len(listFolder(descriptors))
+    var folder = root + "/partial"
+    _ = makeFolder(folder + "/inner", True)
+    write(folder + "/file", "watch")
+    var queue = Int32(-1)
+    var other = Int32(-1)
+    var before = 0
+    comptime if not CompilationTarget.is_linux():
+        before = kqueue_count()
     try:
-        var source = watchOpen(root + "/watch", "watch", True)
+        var source = watchOpen(folder + "/file", "file", False)
+        queue = source.state[].descriptor()
         comptime if CompilationTarget.is_linux():
-            var probe = inotify_linux.start(root + "/watch", "watch", True)
+            var probe = inotify_linux.start(folder, "partial", True)
+            other = probe.descriptor()
             probe.add(root + "/absent", "absent", False)
         else:
-            # The queue is already open when its root fails to register.
+            other = source.state[].file
+            # This second queue is created but never returned to the caller.
             _ = watchOpen(root + "/absent", "absent", False)
-            check("source still open", not watchClosed(source))
+        check("source still open", not watchClosed(source))
         check("expected missing", False)
     except error:
         check("registration failed", String(error).startswith("ENOENT:"))
-    check("partial registration released", len(listFolder(descriptors)) == before)
+    check("watch queue released", closed(queue))
+    check("partial registration released", closed(other))
+    comptime if not CompilationTarget.is_linux():
+        check("failed watch queue released", kqueue_count() == before)
 
 
 def check_replacement(mut loop: Loop, root: String) raises:
@@ -329,9 +364,10 @@ def main() raises:
     section("own")
     var loop = Loop()
     try:
+        # Check descriptor lifetimes before directory event delivery starts.
+        check_partial(root)
         check_many(loop, root)
         check_tree(loop, root)
-        check_partial(root)
         check_replacement(loop, root)
     finally:
         try:
