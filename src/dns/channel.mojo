@@ -280,9 +280,10 @@ struct Channel(Movable):
         for server in entries.split(","):
             var name = String(server)
             if server.endswith(":53"):
-                name = String(server[byte=:-3])
+                var end = server.byte_length() - 3
+                name = String(server[byte=:end])
                 if name.startswith("[") and name.endswith("]"):
-                    name = String(server[byte=1:-4])
+                    name = String(server[byte=1:end - 1])
             if name:
                 result.append(name^)
         return result^

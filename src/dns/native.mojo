@@ -82,10 +82,10 @@ def _server(entry: String) raises -> String:
     var bracket = entry.startswith("[")
     if bracket:
         var close = entry.find("]")
-        if not close:
+        if not close or close.value() == 1:
             raise _invalid_server()
+        host = String(entry[byte=1:close.value()])
         end = close.value() + 1
-        host = String(entry[byte=1:end-1])
     else:
         var colon = entry.find(":")
         if colon and not entry.find(":", colon.value() + 1):

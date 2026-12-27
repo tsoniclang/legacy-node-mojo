@@ -1,4 +1,5 @@
 import tsonic_native.node_mojo.http2.engine as engine
+from tsonic_native.node_mojo.dns.native import Defaults, currentResolver, resolverSetServersNative
 from tsonic_native.node_mojo.system.libraries import CARES, NGHTTP2
 from tsonic_native.node_mojo.system.loader import open_library
 comptime Raw = Pointer[NoneType, MutUnsafeUntrackedOrigin]
@@ -36,6 +37,26 @@ def dns() raises:
     end(channel)
     cleanup()
     if status != 1: raise Error("bad DNS callback")
+
+def servers() raises:
+    var defaults = Defaults()
+    var resolver = currentResolver(defaults)
+    for name in resolver.getServers():
+        if not name:
+            raise Error("empty system DNS server")
+    var addresses: List[String] = ["127.0.0.1:53", "[::1]:53", "127.0.0.2:5353", "[::2]:5353"]
+    resolverSetServersNative(resolver, Span(addresses))
+    var expected: List[String] = ["127.0.0.1", "::1", "127.0.0.2:5353", "[::2]:5353"]
+    if resolver.getServers() != expected:
+        raise Error("DNS server ports")
+    for invalid in ["", "[", "[]", ":53"]:
+        var bad: List[String] = [invalid]
+        try:
+            resolverSetServersNative(resolver, Span(bad))
+        except:
+            continue
+        raise Error("empty server address accepted")
+
 
 def h2(start: Int) raises:
     var lib = open_library(NGHTTP2)
@@ -100,7 +121,7 @@ def large(src: engine.NativeSession, dst: engine.NativeSession, stream: UInt32) 
     var count = consume(dst, stream)
     if count != 65535:
         raise Error(String("unexpected initial window ", count))
-    for i in range(4):
+    for _ in range(4):
         if count == 160000:
             return
         _ = transfer(dst, src)
@@ -140,6 +161,7 @@ def malformed() raises:
 def main() raises:
     print("== own")
     dns()
+    servers()
     h2(0)
     h2(-1)
     malformed()
