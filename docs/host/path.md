@@ -11,7 +11,7 @@ They read the supplied arguments in place and accept zero or more.
 | Export | Way |
 | --- | --- |
 | `sep`, `delimiter` | Slash and colon on POSIX, backslash and semicolon on Windows |
-| `parse` | Keep root and original directory separators, trim trailing separators from a component and split its base at the extension. A root alone has an empty base. |
+| `parse` | Keep root and original directory separators, trim trailing separators from a component and split its base at the extension. A root alone has an empty base. Apply the common POSIX rule for the two dots immediately following the root slash. An incomplete Windows share has a one-separator root. |
 | `format` | Prefer dir over root and base over name plus ext. Insert the dot when missing. Avoid inserting a separator after the root. |
 | `toNamespacedPath` | Return POSIX input unchanged. Convert absolute Windows drives and UNC shares to their Windows namespace, preserving device paths. |
 | `matchesGlob` | `path/glob.ts` matches by the chosen path syntax. Respect component separators, leading dots, wildcards, bracket classes, alternatives and recursive components. Test against the corresponding Node path module. |
