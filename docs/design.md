@@ -400,6 +400,7 @@ absence of invalid reads or writes.
 - `test/native/crypto.mojo`
 - `test/native/fs.mojo`
 - `test/native/fsremove.mojo`
+- `test/native/owners.mojo`
 - `test/native/process.mojo`
 - `test/native/stream.mojo`
 - `test/native/zlib.mojo`
@@ -411,6 +412,7 @@ absence of invalid reads or writes.
 - `test/support/lifetimes.mjs`
 - `test/support/modules.mjs`
 - `test/support/modules.mojo`
+- `test/support/owners.mjs`
 - `test/support/run.mjs`
 
 ### Files of cost
