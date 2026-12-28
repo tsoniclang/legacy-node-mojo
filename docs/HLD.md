@@ -1,5 +1,22 @@
 # High-level design of node-mojo
 
+## Rules for the native source transition
+
+Use one source in ets for runtime and library operations with the same
+contract. Compile it to each target and use the target's own operations
+where they meet the contract. Share a Rust host operation only after
+individual approval when the target lacks it. Exclude TLS transport.
+Keep plain HTTP and reject a secure transport before connecting, including
+after a redirect. The error is `ERR_TLS_UNAVAILABLE: TLS is not part of the library`.
+
+Descriptions of existing handwritten providers below record the migration
+baseline. They grant no approval for additional native code. Retire these
+providers as their checked replacements pass behavior and cost comparisons.
+Only project code and target-owner dependencies are admissible. Review
+indirect dependencies individually. No new C implementation or binding is
+permitted. Every handwritten C#, Rust or Mojo file and function needs
+explicit core approval, including tests.
+
 `node-mojo` supplies the installed library `node:` for Linux x86-64 and macOS arm64 with Mojo 1.3.0.
 Programs import the same names as on JavaScript.
 
