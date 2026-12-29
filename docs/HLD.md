@@ -1,5 +1,22 @@
 # High-level design of node-mojo
 
+## Rules for the native source transition
+
+Use one source in ets for runtime and library operations with the same
+contract. Compile it to each target and use the target's own operations
+where they meet the contract. Share a Rust host operation only after
+individual approval when the target lacks it. Exclude TLS transport.
+Keep plain HTTP and reject a secure transport before connecting, including
+after a redirect. The error is `ERR_TLS_UNAVAILABLE: TLS is not part of the library`.
+
+Descriptions of existing handwritten providers below record the migration
+baseline. They grant no approval for additional native code. Retire these
+providers as their checked replacements pass behavior and cost comparisons.
+Only project code and target-owner dependencies are admissible. Review
+indirect dependencies individually. No new C implementation or binding is
+permitted. Every handwritten C#, Rust or Mojo file and function needs
+explicit core approval, including tests.
+
 `node-mojo` supplies the installed library `node:` for Linux x86-64 and macOS arm64 with Mojo 1.3.0.
 Programs import the same names as on JavaScript.
 
@@ -21,7 +38,7 @@ reason. An import then gets the ordinary missing-export diagnostic.
 `form.json` records a source commit and paths for each owner.
 `scripts/take-form.mjs` takes the files from the sibling repositories
 or the checkouts in `FORM_SOURCE` for node-js and `GLOBALS_MOJO` for
-globals-mojo. `test/support/form.mjs` compares every byte at the recorded commits.
+globals-mojo. `test/architecture/form.mjs` compares every byte at the recorded commits.
 Correct portable Tsonic declarations and bodies in node-js. The provider takes
 the files in the form, including the portable sources in section 9 of the node-js design.
 The process snapshots and portable validation come from `process/values.ts`.
@@ -195,10 +212,10 @@ owns the clients, fixtures, output and Node controls. Select this package
 through `TSONIC_PROVIDER` and `tsonic-mojo/test/support/client.mjs`
 through `TSONIC_DRIVER`. Build and run each unchanged client with the
 installed library. `test/support/language.mjs` calls the JavaScript
-structure checker, `test/contract/scope.mjs` and
+structure checker, `test/architecture/api/scope.mjs` and
 `test/support/run.mjs` in the node-js checkout chosen by `NODE_JS` or in
 the sibling node-js checkout. These checks read the current checkout directly. Clients live in `contract/cases`
-and generators in `test/support`. Reject duplicate client names. Only clients which pass all checks
+and generators in `test/platform`. Reject duplicate client names. Only clients which pass all checks
 count towards declaration coverage.
 Repeat the abort and terminal clients against the built executable.
 
@@ -217,7 +234,7 @@ Include system error text via both providers and the Mojo
 standard library so that incompatible C declarations meet in one build.
 Every module page justifies failure and thread rules. Verify them and
 the lifetime of loans and handles with native and installed probes.
-node-js `test/support/paths.mjs` supplies both generated path comparisons. The
+node-js `test/platform/paths.mjs` supplies both generated path comparisons. The
 installed runner exercises the real package without stand-ins. With
 `--platform` it runs every [platform case](design.md#files-of-platform)
 including checks for worker identity and parent loss, file metadata,

@@ -17,6 +17,8 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node test/support/form.mjs && node test/support/language.mjs && node test/support/run.mjs && node test/network/measure.mjs race"
+    "check:native": "node test/architecture/native-files.test.mjs",
+    "prepublishOnly": "node test/architecture/native-files.test.mjs --publish",
+    "test": "node test/architecture/native-files.test.mjs && node test/architecture/form.mjs && node test/support/language.mjs && node test/support/run.mjs && node test/network/measure.mjs race"
   }
 }

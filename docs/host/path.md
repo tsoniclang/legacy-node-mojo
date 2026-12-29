@@ -11,7 +11,7 @@ They read the supplied arguments in place and accept zero or more.
 | Export | Way |
 | --- | --- |
 | `sep`, `delimiter` | Slash and colon on POSIX, backslash and semicolon on Windows |
-| `parse` | Keep root and original directory separators, trim trailing separators from a component and split its base at the extension. A root alone has an empty base. |
+| `parse` | Keep root and original directory separators, trim trailing separators from a component and split its base at the extension. A root alone has an empty base. Apply the common POSIX rule for the two dots immediately following the root slash. An incomplete Windows share has a one-separator root. |
 | `format` | Prefer dir over root and base over name plus ext. Insert the dot when missing. Avoid inserting a separator after the root. |
 | `toNamespacedPath` | Return POSIX input unchanged. Convert absolute Windows drives and UNC shares to their Windows namespace, preserving device paths. |
 | `matchesGlob` | `path/glob.ts` matches by the chosen path syntax. Respect component separators, leading dots, wildcards, bracket classes, alternatives and recursive components. Test against the corresponding Node path module. |
@@ -46,7 +46,7 @@ UTF-8 bytes uses ordinary basename. For a longer suffix ending in the
 entire component, Node keeps the component and any trailing separators.
 This includes a path of separators, after the drive prefix on Windows.
 For example, `basename("b/", "ab")` gives `"b/"`. The differential cases in
-node-js `test/support/paths.mjs` check both path syntaxes. For suffixes containing a supplementary
+node-js `test/platform/paths.mjs` check both path syntaxes. For suffixes containing a supplementary
 character the platform checks compare the UTF-8 byte lengths first.
 A suffix longer than the path gives the basename without a suffix.
 The remaining generated cases use Node directly. Check every path on

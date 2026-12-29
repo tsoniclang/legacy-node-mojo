@@ -41,7 +41,7 @@ thread’s ICU handle. `src/util/decoder.ts` and its Mojo companion own
 the converter. It lives with its native handle,
 preserves partial input between calls and resets after a flush or
 error. Reading the canonical label never starts a second converter.
-Unsupported labels fail at construction. This includes ISO-8859-16 and
+Unsupported labels fail at construction with the original label in double quotes. This includes ISO-8859-16 and
 x-user-defined on Mojo. A malformed sequence emits U+FFFD, or fails in
 fatal mode. On failure discard any unfinished input before the next call.
 Never retain a caller’s span.

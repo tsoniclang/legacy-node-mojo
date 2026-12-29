@@ -57,16 +57,17 @@ folder implements its declarations in the folder's `__init__.mojo`.
 | network | http | Requests and HTTP/1 servers | events, net, network, stream, streams, string_decoder, text, timers, tls, url | `src`, `src/http` | `src/http.ts` | `docs/net/http.md` | `contract/cases/http` |
 | network | https | HTTP with TLS | crypto, events, http, net, network, stream, tls | `src`, `src/https` | `src/https.ts` | `docs/net/https.md` | `contract/cases/https` |
 | network | http2 | HTTP/2 sessions and streams | events, http, net, network, stream, streams, string_decoder, system, timers, tls, url | `src`, `src/http2` | `src/http2.ts` | `docs/net/http2.md` | `contract/cases/http2` |
-| tests | form | Copy from pinned source | — | `scripts` | — | `docs/design.md` | `test/support` |
+| tests | form | Copy from pinned source | — | `scripts` | — | `docs/design.md` | `test/architecture` |
 | tests | platform | Installed platform checks | — | `test/platform` | — | `docs/design.md` | `test/platform` |
 | tests | peers | Listener, TLS and HTTP checks | — | `test/network` | — | `docs/design.md` | `test/network` |
 | tests | native | Native controls | — | `test/native` | — | `docs/design.md` | `test/native` |
+| tests | architecture | Verify pinned sources | form | `test/architecture` | — | `docs/design.md` | `test/architecture` |
 | tests | support | Checks, programs and runners | form | `test/support` | — | `docs/design.md` | `test/support` |
 | tests | cost | Paired measurements | — | `test/cost` | — | `docs/design.md` | `test/cost` |
 
 ### Structure check
 
-Use the same `test/contract/structure.mjs` that checks the reference
+Use the same `test/architecture/structure.mjs` that checks the reference
 provider, passing the absolute installed provider root. The checker
 reads this map and each listed part, checks declarations against
 `tsonic.json` and reads each Tsonic, JavaScript and native import.
@@ -175,6 +176,24 @@ The release check installs both providers with npm and compiles one
 program that uses both.
 
 ## 6. Tests
+
+### Source and dependency checks
+
+Run `npm run check:native` with the shared compiler checkout beside this
+repository or set `TSONIC_ROOT` to that checkout. The test in
+`test/architecture/native-files.test.mjs` calls `checkNativeFiles` from
+the compiler's `test/architecture/native-files.mjs` under LLD 12.
+It holds two literal lists covering the entire repository, including
+tests. Approved rows require the decision of all three core reviewers.
+The list starts empty. Remaining rows freeze unapproved files by path,
+physical line count and SHA-256. Remove a row with its file or move it
+to approved after a decision. Never add a remaining row. Reject C.
+Before publication reject any remaining file in the package payload.
+
+List the direct and indirect dependencies of each shipping configuration.
+Check package identity, provenance and resolved version against the
+approved graph, including native artifacts outside the package manager.
+An unrecognized dependency or missing evidence fails verification.
 
 ### Paired measurements
 
@@ -405,9 +424,13 @@ absence of invalid reads or writes.
 - `test/native/stream.mojo`
 - `test/native/zlib.mojo`
 
+### Files of architecture
+
+- `test/architecture/native-files.test.mjs`
+- `test/architecture/form.mjs`
+
 ### Files of support
 
-- `test/support/form.mjs`
 - `test/support/language.mjs`
 - `test/support/lifetimes.mjs`
 - `test/support/modules.mjs`
